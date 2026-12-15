@@ -8,7 +8,7 @@
  */
 
 import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js";
-import { loadSiteContent, resolveEditableImageUrl } from "./site-content.js";
+import { getDefaultSiteContent, loadSiteContent, resolveEditableImageUrl } from "./site-content.js";
 import { initBackground3D } from "./bg-3d.js";
 import {
   buildWhatsAppLink,
@@ -192,7 +192,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
-  state.siteInfo = await loadSiteContent();
+  state.siteInfo = getDefaultSiteContent();
   hydrateSiteContent(state.siteInfo);
 
   // Abre automaticamente a aba se o visitante entrou por link direto (ex: #fotos)
@@ -211,6 +211,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     return;
   }
 
+  state.siteInfo = await loadSiteContent();
+  hydrateSiteContent(state.siteInfo);
   checkActiveAdminShortcut();
 });
 
@@ -427,7 +429,7 @@ function renderActiveSponsorSubtab(info, subabas) {
         imgSrc
           ? `
             <div class="sponsor-stage-media">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.titulo || item.nome || "TKST Patrocinador")}" loading="lazy" decoding="async">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.titulo || item.nome || "TKST Patrocinador")}" decoding="async">
             </div>
           `
           : ""

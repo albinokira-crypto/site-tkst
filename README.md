@@ -8,7 +8,7 @@ Site institucional futurista com cenário 3D (Three.js), navegação por abas se
 - `admin.html` (`/admin`): Área do Mestre protegida por Supabase Auth com reconhecimento de **Mestre Principal** vs **Auxiliar** e editor completo de todo o conteúdo do site.
 - `config.js`: Chaves públicas (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET`) e valores iniciais do Dojo.
 - `setup_supabase.sql`: Script SQL completo criando `administradores`, `site_config`, `eventos`, `fotos`, `videos`, índices e políticas RLS.
-- `vercel.json`, `_redirects` e `_headers`: Rewrites para `/admin` e cabeçalhos de cache/segurança na Vercel e na Cloudflare Pages.
+- `vercel.json`, `wrangler.jsonc` e `_headers`: Regras de rotas limpas (`/admin`) e cabeçalhos de cache/segurança na Vercel e na Cloudflare.
 
 ## 2. Acesso Oculto à Área do Mestre
 
