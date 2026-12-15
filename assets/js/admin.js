@@ -161,6 +161,11 @@ const dom = {
   cmsSponsorUploadText: document.getElementById("cmsSponsorUploadText"),
   cmsSponsorUploadPct: document.getElementById("cmsSponsorUploadPct"),
   cmsSponsorUploadBar: document.getElementById("cmsSponsorUploadBar"),
+  cmsBgUploadProgress: document.getElementById("cmsBgUploadProgress"),
+  cmsBgUploadText: document.getElementById("cmsBgUploadText"),
+  cmsBgUploadPct: document.getElementById("cmsBgUploadPct"),
+  cmsBgUploadBar: document.getElementById("cmsBgUploadBar"),
+  cmsTabBgsEditor: document.getElementById("cmsTabBgsEditor"),
   cmsSponsorTabsEditor: document.getElementById("cmsSponsorTabsEditor"),
   addSponsorSubtabBtn: document.getElementById("addSponsorSubtabBtn"),
   cmsUnitsEditor: document.getElementById("cmsUnitsEditor"),
@@ -1168,9 +1173,89 @@ function populateCmsForm(info) {
   dom.cmsFacebookUrl.value = info.facebookUrl || "";
   dom.cmsInstagramUrl.value = info.instagramUrl || "";
 
+  renderCmsTabBgsEditor(info);
   renderCmsSponsorTabsEditor(Array.isArray(info.patrocinadorSubabas) ? info.patrocinadorSubabas : []);
   renderCmsUnitsEditor(info.unidades || []);
   renderCmsSchedulesEditor(info.horarios || []);
+}
+
+const TAB_BACKGROUND_DEFS = [
+  { key: "eventosBgUrl", label: "Aba Eventos" },
+  { key: "fotosBgUrl", label: "Aba Fotos" },
+  { key: "videosBgUrl", label: "Aba Vídeos" },
+  { key: "patrocinadorBgUrl", label: "Aba Área do Patrocinador" },
+  { key: "contatoBgUrl", label: "Aba Dojo & Contato" }
+];
+
+function renderCmsTabBgsEditor(info) {
+  if (!dom.cmsTabBgsEditor) return;
+  dom.cmsTabBgsEditor.replaceChildren();
+
+  const progressEls = {
+    wrap: dom.cmsBgUploadProgress,
+    text: dom.cmsBgUploadText,
+    pct: dom.cmsBgUploadPct,
+    bar: dom.cmsBgUploadBar
+  };
+
+  TAB_BACKGROUND_DEFS.forEach((def) => {
+    const rawVal = (info[def.key] || "").trim();
+    const imgUrl = sanitizeUrl(rawVal, "");
+    const inputId = `cmsBg-${def.key}`;
+
+    const box = document.createElement("div");
+    box.className = `media-edit-box ${imgUrl ? "" : "no-preview"}`.trim();
+    box.innerHTML = `
+      <img class="media-preview-hero" src="${escapeHtml(imgUrl)}" alt="Fundo da ${escapeHtml(def.label)}" data-tab-bg-preview="${def.key}" ${imgUrl ? "" : "hidden"}>
+      <div class="media-edit-controls">
+        <label for="${inputId}">${escapeHtml(def.label)}</label>
+        <input id="${inputId}" type="text" placeholder="Em branco = usa o fundo da tela inicial" value="${escapeHtml(rawVal)}" data-tab-bg-url="${def.key}">
+        <div class="inline-btn-row">
+          <label class="btn btn-secondary btn-sm file-btn">
+            Enviar Imagem (Upload)
+            <input type="file" accept="image/*" hidden data-tab-bg-file="${def.key}">
+          </label>
+          <button type="button" class="btn btn-ghost btn-sm" data-tab-bg-clear="${def.key}">Usar padrão</button>
+        </div>
+      </div>
+    `;
+    dom.cmsTabBgsEditor.appendChild(box);
+
+    const previewImg = box.querySelector(`[data-tab-bg-preview="${def.key}"]`);
+    const urlInput = box.querySelector(`[data-tab-bg-url="${def.key}"]`);
+    const fileInput = box.querySelector(`[data-tab-bg-file="${def.key}"]`);
+    const clearBtn = box.querySelector(`[data-tab-bg-clear="${def.key}"]`);
+
+    urlInput.addEventListener("input", () => {
+      const clean = sanitizeUrl(urlInput.value, "");
+      previewImg.src = clean;
+      previewImg.hidden = !clean;
+      box.classList.toggle("no-preview", !clean);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      urlInput.value = "";
+      previewImg.src = "";
+      previewImg.hidden = true;
+      box.classList.add("no-preview");
+    });
+
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      await uploadCmsImageAsset(file, urlInput, previewImg, progressEls, box);
+      fileInput.value = "";
+    });
+  });
+}
+
+function collectTabBackgroundsFromDom() {
+  const result = {};
+  TAB_BACKGROUND_DEFS.forEach((def) => {
+    const input = dom.cmsTabBgsEditor?.querySelector(`[data-tab-bg-url="${def.key}"]`);
+    result[def.key] = input ? input.value.trim() : "";
+  });
+  return result;
 }
 
 function renderCmsUnitsEditor(units) {
@@ -1487,6 +1572,7 @@ function setupCmsHandlers() {
       whatsappMensagem: dom.cmsWhatsappMensagem.value.trim(),
       facebookUrl: dom.cmsFacebookUrl.value.trim(),
       instagramUrl: dom.cmsInstagramUrl.value.trim(),
+      ...collectTabBackgroundsFromDom(),
       patrocinadorSubabas: collectSponsorTabsFromDom(),
       unidades: collectUnitsFromDom(),
       horarios: collectSchedulesFromDom()

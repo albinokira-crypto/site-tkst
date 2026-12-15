@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#07080C">
 
   <link rel="icon" type="image/png" href="./assets/images/favicon.png">
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261214e">
-  <link rel="stylesheet" href="./assets/css/admin.css?v=20261214e">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261214f">
+  <link rel="stylesheet" href="./assets/css/admin.css?v=20261214f">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -408,7 +408,7 @@
               <div class="media-edit-box">
                 <img id="cmsHeroPreview" src="./assets/images/hero-dojo.jpg" alt="Fundo atual do Hero" class="media-preview-hero">
                 <div class="media-edit-controls">
-                  <label for="cmsHeroImgUrl">URL da Foto de Fundo (Hero)</label>
+                  <label for="cmsHeroImgUrl">URL da Foto de Fundo (Aba Início / Padrão)</label>
                   <input id="cmsHeroImgUrl" type="text" placeholder="./assets/images/hero-dojo.jpg ou https://...">
                   <div class="inline-btn-row">
                     <label class="btn btn-secondary btn-sm file-btn">
@@ -597,6 +597,29 @@
             </div>
           </div>
 
+          <!-- Bloco Fundos por Aba -->
+          <div class="panel-card cms-span-2">
+            <div class="panel-card-header">
+              <div>
+                <h2>Imagens de Fundo por Aba</h2>
+                <p class="field-hint">Defina uma imagem de fundo diferente para cada aba do site. Se ficar em branco, a aba usa automaticamente a foto da tela inicial.</p>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm" data-cms-submit>Salvar Alterações</button>
+            </div>
+
+            <div id="cmsBgUploadProgress" class="progress-box" hidden>
+              <div class="progress-meta">
+                <span id="cmsBgUploadText">Enviando imagem...</span>
+                <span id="cmsBgUploadPct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div id="cmsBgUploadBar" class="progress-fill"></div>
+              </div>
+            </div>
+
+            <div id="cmsTabBgsEditor" class="cms-bg-grid"></div>
+          </div>
+
           <!-- Bloco Sub-abas da Area do Patrocinador -->
           <div class="panel-card cms-span-2">
             <div class="panel-card-header">
@@ -722,6 +745,6 @@
 
   <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/admin.js?v=20261214e"></script>
+  <script type="module" src="./assets/js/admin.js?v=20261214f"></script>
 </body>
 </html>

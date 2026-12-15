@@ -20,6 +20,11 @@ export const CONFIG = {
   DOJO_INFO: {
     logoUrl: "./assets/images/logo-tkst.png",
     heroImagemUrl: "./assets/images/hero-dojo.jpg",
+    eventosBgUrl: "",
+    fotosBgUrl: "",
+    videosBgUrl: "",
+    patrocinadorBgUrl: "",
+    contatoBgUrl: "",
     nomeCurto: "TKST",
     nomeCompleto: "Tradicional Karatê-Dô Shotokan Tsuyoi",
     subtitulo: "Filiado à LBLA",

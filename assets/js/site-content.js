@@ -54,8 +54,19 @@ export function mergeSiteContent(defaults, custom) {
     }
   });
 
-  // Permite limpar links opcionais explicitamente
-  ["facebookUrl", "instagramUrl", "matriculaUrl", "cnpj", "subtitulo"].forEach((optKey) => {
+  // Permite limpar links opcionais e fundos por aba explicitamente
+  [
+    "facebookUrl",
+    "instagramUrl",
+    "matriculaUrl",
+    "cnpj",
+    "subtitulo",
+    "eventosBgUrl",
+    "fotosBgUrl",
+    "videosBgUrl",
+    "patrocinadorBgUrl",
+    "contatoBgUrl"
+  ].forEach((optKey) => {
     if (Object.prototype.hasOwnProperty.call(custom, optKey) && typeof custom[optKey] === "string") {
       merged[optKey] = custom[optKey].trim();
     }

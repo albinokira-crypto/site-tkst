@@ -27,6 +27,14 @@ import {
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;
 const VALID_TABS = new Set(["inicio", "eventos", "fotos", "videos", "patrocinador", "contato"]);
+const TAB_BACKGROUND_KEYS = {
+  inicio: "heroImagemUrl",
+  eventos: "eventosBgUrl",
+  fotos: "fotosBgUrl",
+  videos: "videosBgUrl",
+  patrocinador: "patrocinadorBgUrl",
+  contato: "contatoBgUrl"
+};
 const DEFAULT_CATEGORIES = ["Exame de Faixa", "Campeonatos", "Treinos"];
 
 const DEMO_EVENTS = [
@@ -94,6 +102,7 @@ const state = {
   lightboxPhotos: [],
   lightboxIndex: 0,
   lightboxRenderToken: 0,
+  bgSwapToken: 0,
   lastFocusedElement: null,
   logoTapCount: 0,
   logoTapTimer: null
@@ -228,13 +237,71 @@ document.addEventListener("DOMContentLoaded", async () => {
 // Hidratacao Dinamica do CMS (Logo, Textos, Imagens, Unidades e Redes)
 // ============================================================================
 
+function preloadTabBackgrounds(info) {
+  if (!info) return;
+  const fallbackHero = resolveEditableImageUrl(info.heroImagemUrl, "./assets/images/hero-dojo.jpg", "f_auto,q_auto,w_1600");
+  Object.values(TAB_BACKGROUND_KEYS).forEach((key) => {
+    const raw = info[key];
+    if (!raw || typeof raw !== "string" || !raw.trim()) return;
+    const resolved = resolveEditableImageUrl(raw, fallbackHero, "f_auto,q_auto,w_1600");
+    if (resolved) getCachedImageEntry(resolved);
+  });
+}
+
+function applyTabBackground(tabName) {
+  if (!dom.heroBgImg || !state.siteInfo) return;
+
+  const info = state.siteInfo;
+  const bgKey = TAB_BACKGROUND_KEYS[tabName] || "heroImagemUrl";
+  const rawCustom = tabName !== "inicio" ? (info[bgKey] || "").trim() : "";
+  const fallbackHero = resolveEditableImageUrl(
+    info.heroImagemUrl,
+    "./assets/images/hero-dojo.jpg",
+    "f_auto,q_auto,w_1600"
+  );
+  const targetSrc = rawCustom
+    ? resolveEditableImageUrl(rawCustom, fallbackHero, "f_auto,q_auto,w_1600")
+    : fallbackHero;
+
+  document.body.classList.toggle("has-custom-tab-bg", Boolean(rawCustom && tabName !== "inicio"));
+
+  if (!targetSrc || dom.heroBgImg.dataset.bgSrc === targetSrc) return;
+
+  const swapToken = ++state.bgSwapToken;
+  const isFirstPaint = !dom.heroBgImg.dataset.bgSrc;
+  if (isFirstPaint) {
+    dom.heroBgImg.dataset.bgSrc = targetSrc;
+    dom.heroBgImg.src = targetSrc;
+    return;
+  }
+
+  const entry = getCachedImageEntry(targetSrc);
+  if (entry && entry.status === "ready") {
+    dom.heroBgImg.dataset.bgSrc = targetSrc;
+    dom.heroBgImg.src = targetSrc;
+    dom.heroBgImg.classList.remove("is-switching");
+    return;
+  }
+
+  dom.heroBgImg.classList.add("is-switching");
+  if (!entry) return;
+  entry.promise.then(() => {
+    if (swapToken !== state.bgSwapToken) return;
+    dom.heroBgImg.dataset.bgSrc = targetSrc;
+    dom.heroBgImg.src = targetSrc;
+    window.requestAnimationFrame(() => {
+      dom.heroBgImg.classList.remove("is-switching");
+    });
+  });
+}
+
 function hydrateSiteContent(info) {
   const logoSrc = resolveEditableImageUrl(info.logoUrl, "./assets/images/logo-tkst.png", "f_auto,q_auto,w_240");
-  const heroSrc = resolveEditableImageUrl(info.heroImagemUrl, "./assets/images/hero-dojo.jpg", "f_auto,q_auto,w_1600");
 
   if (dom.brandLogoImg) dom.brandLogoImg.src = logoSrc;
   if (dom.sponsorLogoImg) dom.sponsorLogoImg.src = logoSrc;
-  if (dom.heroBgImg) dom.heroBgImg.src = heroSrc;
+  preloadTabBackgrounds(info);
+  applyTabBackground(state.activeTab);
 
   if (dom.headerDojoName) dom.headerDojoName.textContent = info.nomeCompleto;
   if (dom.headerDojoSub) {
@@ -543,6 +610,7 @@ function switchTabView(tabName, options = { updateHash: true }) {
 
   state.activeTab = tabName;
   document.body.classList.toggle("is-subview", tabName !== "inicio");
+  applyTabBackground(tabName);
 
   Object.entries(dom.views).forEach(([key, section]) => {
     section.hidden = key !== tabName;

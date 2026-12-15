@@ -98,6 +98,14 @@ body.is-subview .scene-photo {
   opacity: 0.18;
 }
 
+body.is-subview.has-custom-tab-bg .scene-photo {
+  opacity: 0.28;
+}
+
+.scene-photo.is-switching {
+  opacity: 0 !important;
+}
+
 .scene-grid-fallback {
   position: absolute;
   inset: 0;
@@ -1665,6 +1673,7 @@ body.is-subview .scene-photo {
 
 @media (prefers-reduced-motion: reduce) {
   .page-view,
+  .scene-photo,
   .btn,
   .stage-chip,
   .dock-btn,
