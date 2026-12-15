@@ -275,23 +275,28 @@ function applyTabBackground(tabName) {
     return;
   }
 
+  const swapWithFade = () => {
+    dom.heroBgImg.dataset.bgSrc = targetSrc;
+    dom.heroBgImg.classList.add("is-switching");
+    window.setTimeout(() => {
+      if (swapToken !== state.bgSwapToken) return;
+      dom.heroBgImg.src = targetSrc;
+      window.requestAnimationFrame(() => {
+        dom.heroBgImg.classList.remove("is-switching");
+      });
+    }, 110);
+  };
+
   const entry = getCachedImageEntry(targetSrc);
   if (entry && entry.status === "ready") {
-    dom.heroBgImg.dataset.bgSrc = targetSrc;
-    dom.heroBgImg.src = targetSrc;
-    dom.heroBgImg.classList.remove("is-switching");
+    swapWithFade();
     return;
   }
 
-  dom.heroBgImg.classList.add("is-switching");
   if (!entry) return;
-  entry.promise.then(() => {
-    if (swapToken !== state.bgSwapToken) return;
-    dom.heroBgImg.dataset.bgSrc = targetSrc;
-    dom.heroBgImg.src = targetSrc;
-    window.requestAnimationFrame(() => {
-      dom.heroBgImg.classList.remove("is-switching");
-    });
+  entry.promise.then((resolved) => {
+    if (swapToken !== state.bgSwapToken || resolved.status !== "ready") return;
+    swapWithFade();
   });
 }
 
