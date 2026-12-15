@@ -689,14 +689,31 @@ async function loadCategoriesAndInitialMedia() {
 }
 
 function mergeCategories(rows) {
-  const unique = new Set(["Todos", ...DEFAULT_CATEGORIES]);
-  rows.forEach((row) => {
-    if (row.categoria && row.categoria.trim()) unique.add(row.categoria.trim());
+  const existing = new Set();
+  (rows || []).forEach((row) => {
+    if (row?.categoria && row.categoria.trim()) {
+      existing.add(row.categoria.trim());
+    }
   });
-  return Array.from(unique);
+
+  if (!existing.size) return [];
+
+  const ordered = DEFAULT_CATEGORIES.filter((cat) => existing.has(cat));
+  const extras = Array.from(existing)
+    .filter((cat) => !DEFAULT_CATEGORIES.includes(cat))
+    .sort((a, b) => a.localeCompare(b, "pt-BR"));
+
+  return ["Todos", ...ordered, ...extras];
 }
 
 function renderFilterPills(container, categories, activeCategory, onSelect) {
+  if (!categories.length) {
+    container.innerHTML = "";
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
   container.innerHTML = categories
     .map(
       (cat) => `
@@ -1260,14 +1277,14 @@ function renderEmptyState(container, title, message) {
 
 function renderDemoMedia() {
   state.photos = DEMO_PHOTOS;
-  renderFilterPills(dom.photoFilters, ["Todos", ...DEFAULT_CATEGORIES], "Todos", (cat) => {
+  renderFilterPills(dom.photoFilters, mergeCategories(DEMO_PHOTOS), "Todos", (cat) => {
     state.photoCategory = cat;
     state.photos = cat === "Todos" ? DEMO_PHOTOS : DEMO_PHOTOS.filter((p) => p.categoria === cat);
     renderPhotos();
   });
   renderPhotos();
 
-  renderFilterPills(dom.videoFilters, ["Todos", ...DEFAULT_CATEGORIES], "Todos", () => {});
+  renderFilterPills(dom.videoFilters, [], "Todos", () => {});
   renderEmptyState(
     dom.videosGrid,
     "Galeria pronta para receber vídeos",
