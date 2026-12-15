@@ -77,6 +77,9 @@ const state = {
   mediaInitialized: false,
 
   photos: [],
+  albumPhotos: [],
+  albumCategoryKey: "",
+  albumLoadPromise: null,
   photoOffset: 0,
   photoCategory: "Todos",
   hasMorePhotos: false,
@@ -88,7 +91,9 @@ const state = {
   hasMoreVideos: false,
   loadingVideos: false,
 
+  lightboxPhotos: [],
   lightboxIndex: 0,
+  lightboxRenderToken: 0,
   lastFocusedElement: null,
   logoTapCount: 0,
   logoTapTimer: null
@@ -167,7 +172,10 @@ const dom = {
   modalSocialLinks: document.getElementById("modalSocialLinks"),
 
   lightboxModal: document.getElementById("lightboxModal"),
+  lightboxMediaWrap: document.getElementById("lightboxMediaWrap"),
   lightboxImg: document.getElementById("lightboxImg"),
+  lightboxSpinner: document.getElementById("lightboxSpinner"),
+  lightboxMeta: document.getElementById("lightboxMeta"),
   lightboxCaption: document.getElementById("lightboxCaption"),
   lightboxCategory: document.getElementById("lightboxCategory"),
   lightboxCounter: document.getElementById("lightboxCounter"),
@@ -724,11 +732,15 @@ async function loadPhotos({ reset }) {
 
   if (reset) {
     state.photos = [];
+    state.albumPhotos = [];
+    state.albumCategoryKey = "";
+    state.albumLoadPromise = null;
     state.photoOffset = 0;
     dom.photosLoadMoreWrap.hidden = true;
     dom.photosGrid.innerHTML = Array.from({ length: 6 })
       .map(() => '<div class="skeleton-box skeleton-photo" aria-hidden="true"></div>')
       .join("");
+    ensureFullAlbumIndex(state.photoCategory);
   } else {
     dom.photosLoadMoreBtn.disabled = true;
     dom.photosLoadMoreBtn.textContent = "Carregando...";
@@ -934,8 +946,147 @@ function renderVideos() {
 }
 
 // ============================================================================
-// Lightbox Modal
+// Lightbox Modal (Album Completo + Preload Inteligente + Transicoes)
 // ============================================================================
+
+const LIGHTBOX_CACHE_LIMIT = 48;
+const lightboxImageCache = new Map();
+
+async function ensureFullAlbumIndex(category) {
+  if (!isSupabaseConfigured()) {
+    state.albumPhotos = state.photos.slice();
+    state.albumCategoryKey = category;
+    return state.albumPhotos;
+  }
+
+  if (state.albumCategoryKey === category && state.albumPhotos.length) {
+    return state.albumPhotos;
+  }
+
+  if (state.albumLoadPromise && state.albumCategoryKey === category) {
+    return state.albumLoadPromise;
+  }
+
+  const targetCategory = category;
+  state.albumCategoryKey = targetCategory;
+
+  const supabase = getSupabaseClient();
+  let query = supabase
+    .from("fotos")
+    .select("id, url, legenda, categoria, created_at")
+    .order("created_at", { ascending: false })
+    .limit(1000);
+
+  if (targetCategory !== "Todos") {
+    query = query.eq("categoria", targetCategory);
+  }
+
+  state.albumLoadPromise = query
+    .then(({ data, error }) => {
+      if (state.photoCategory !== targetCategory) return [];
+      if (error || !Array.isArray(data) || !data.length) {
+        return state.photos;
+      }
+      state.albumPhotos = data;
+      return state.albumPhotos;
+    })
+    .catch(() => state.photos);
+
+  return state.albumLoadPromise;
+}
+
+function getCachedImageEntry(rawUrl) {
+  const url = sanitizeUrl(rawUrl);
+  if (!url) return null;
+  if (lightboxImageCache.has(url)) return lightboxImageCache.get(url);
+
+  if (lightboxImageCache.size >= LIGHTBOX_CACHE_LIMIT) {
+    const oldestKey = lightboxImageCache.keys().next().value;
+    if (oldestKey) lightboxImageCache.delete(oldestKey);
+  }
+
+  const img = new Image();
+  img.decoding = "async";
+
+  const entry = {
+    url,
+    status: "loading",
+    img,
+    promise: null
+  };
+
+  entry.promise = new Promise((resolve) => {
+    const finalizeReady = async () => {
+      try {
+        if (typeof img.decode === "function") {
+          await img.decode();
+        }
+      } catch {
+        // Ignora erro de decode e exibe normalmente pelo onload
+      }
+      entry.status = "ready";
+      resolve(entry);
+    };
+
+    img.onload = finalizeReady;
+    img.onerror = () => {
+      entry.status = "error";
+      resolve(entry);
+    };
+  });
+
+  img.src = url;
+  if (img.complete && img.naturalWidth > 0) {
+    entry.status = "ready";
+    entry.promise = Promise.resolve(entry);
+  }
+
+  lightboxImageCache.set(url, entry);
+  return entry;
+}
+
+function isUrlReadyInBrowserCache(rawUrl) {
+  const url = sanitizeUrl(rawUrl);
+  if (!url) return false;
+  const cached = lightboxImageCache.get(url);
+  if (cached?.status === "ready") return true;
+
+  const probe = new Image();
+  probe.src = url;
+  return probe.complete && probe.naturalWidth > 0;
+}
+
+function preloadLightboxNeighbors(index) {
+  const list = state.lightboxPhotos;
+  const total = list.length;
+  if (total <= 1) return;
+
+  const offsets = [1, -1, 2, -2, 3];
+  const visited = new Set([index]);
+
+  offsets.forEach((step) => {
+    const targetIdx = ((index + step) % total + total) % total;
+    if (visited.has(targetIdx)) return;
+    visited.add(targetIdx);
+    const foto = list[targetIdx];
+    if (foto?.url) getCachedImageEntry(getLightboxImageUrl(foto.url));
+  });
+}
+
+function triggerLightboxTransition(direction) {
+  if (dom.lightboxMediaWrap) {
+    dom.lightboxMediaWrap.classList.remove("anim-open", "anim-next", "anim-prev");
+    void dom.lightboxMediaWrap.offsetWidth;
+    const animClass = direction > 0 ? "anim-next" : direction < 0 ? "anim-prev" : "anim-open";
+    dom.lightboxMediaWrap.classList.add(animClass);
+  }
+
+  if (dom.lightboxMeta) {
+    dom.lightboxMeta.classList.remove("anim-meta");
+    void dom.lightboxMeta.offsetWidth;
+    dom.lightboxMeta.classList.add("anim-meta");
+  }
+}
 
 function setupLightbox() {
   if (!dom.lightboxModal) return;
@@ -967,19 +1118,51 @@ function setupLightbox() {
   }, { passive: true });
 }
 
-function openLightbox(index) {
+async function openLightbox(gridIndex) {
   if (!state.photos.length) return;
+  const clickedPhoto = state.photos[Math.max(0, Math.min(gridIndex, state.photos.length - 1))];
+  if (!clickedPhoto) return;
+
   state.lastFocusedElement = document.activeElement;
-  state.lightboxIndex = Math.max(0, Math.min(index, state.photos.length - 1));
-  renderLightboxFrame();
+
+  const hasAlbumReady = state.albumCategoryKey === state.photoCategory && state.albumPhotos.length > 0;
+  if (hasAlbumReady) {
+    state.lightboxPhotos = state.albumPhotos;
+    const matchedIdx = state.albumPhotos.findIndex((p) => p.id === clickedPhoto.id);
+    state.lightboxIndex = matchedIdx >= 0 ? matchedIdx : Math.min(gridIndex, state.albumPhotos.length - 1);
+  } else {
+    state.lightboxPhotos = state.photos;
+    state.lightboxIndex = Math.max(0, Math.min(gridIndex, state.photos.length - 1));
+  }
+
   dom.lightboxModal.hidden = false;
   state.bg3d.setPaused(true);
+  renderLightboxFrame(0);
   dom.lightboxCloseBtn.focus();
+
+  if (!hasAlbumReady && isSupabaseConfigured()) {
+    const openedCategory = state.photoCategory;
+    const fullAlbum = await ensureFullAlbumIndex(openedCategory);
+    if (dom.lightboxModal.hidden || state.photoCategory !== openedCategory || !fullAlbum.length) return;
+
+    const currentPhoto = state.lightboxPhotos[state.lightboxIndex] || clickedPhoto;
+    state.lightboxPhotos = fullAlbum;
+    const syncedIdx = fullAlbum.findIndex((p) => p.id === currentPhoto.id);
+    if (syncedIdx >= 0) state.lightboxIndex = syncedIdx;
+
+    updateLightboxControlsAndCounter();
+    preloadLightboxNeighbors(state.lightboxIndex);
+  }
 }
 
 function closeLightbox() {
+  state.lightboxRenderToken += 1;
   dom.lightboxModal.hidden = true;
   dom.lightboxImg.src = "";
+  if (dom.lightboxSpinner) dom.lightboxSpinner.hidden = true;
+  if (dom.lightboxMediaWrap) {
+    dom.lightboxMediaWrap.classList.remove("is-loading", "is-pending-swap", "anim-open", "anim-next", "anim-prev");
+  }
   state.bg3d.setPaused(false);
   if (state.lastFocusedElement && typeof state.lastFocusedElement.focus === "function") {
     state.lastFocusedElement.focus();
@@ -987,24 +1170,79 @@ function closeLightbox() {
 }
 
 function stepLightbox(direction) {
-  if (!state.photos.length) return;
-  state.lightboxIndex = (state.lightboxIndex + direction + state.photos.length) % state.photos.length;
-  renderLightboxFrame();
+  const list = state.lightboxPhotos;
+  if (!list.length) return;
+  state.lightboxIndex = (state.lightboxIndex + direction + list.length) % list.length;
+  renderLightboxFrame(direction);
 }
 
-function renderLightboxFrame() {
-  const foto = state.photos[state.lightboxIndex];
+function updateLightboxControlsAndCounter() {
+  const list = state.lightboxPhotos;
+  const foto = list[state.lightboxIndex];
   if (!foto) return;
 
-  dom.lightboxImg.src = getLightboxImageUrl(foto.url);
-  dom.lightboxImg.alt = foto.legenda || foto.categoria || "Foto ampliada TKST";
   dom.lightboxCategory.textContent = foto.categoria || "Galeria TKST";
   dom.lightboxCaption.textContent = foto.legenda || "";
-  dom.lightboxCounter.textContent = `${state.lightboxIndex + 1} / ${state.photos.length}`;
+  dom.lightboxCounter.textContent = `${state.lightboxIndex + 1} / ${list.length}`;
 
-  const multiple = state.photos.length > 1;
+  const multiple = list.length > 1;
   dom.lightboxPrevBtn.hidden = !multiple;
   dom.lightboxNextBtn.hidden = !multiple;
+}
+
+function renderLightboxFrame(direction = 0) {
+  const list = state.lightboxPhotos;
+  const foto = list[state.lightboxIndex];
+  if (!foto) return;
+
+  const renderToken = ++state.lightboxRenderToken;
+  updateLightboxControlsAndCounter();
+  preloadLightboxNeighbors(state.lightboxIndex);
+
+  const hdUrl = getLightboxImageUrl(foto.url);
+  const thumbUrl = getGalleryThumbUrl(foto.url);
+  dom.lightboxImg.alt = foto.legenda || foto.categoria || "Foto ampliada TKST";
+
+  const hdEntry = getCachedImageEntry(hdUrl);
+  if (hdEntry && hdEntry.status === "ready") {
+    if (dom.lightboxMediaWrap) {
+      dom.lightboxMediaWrap.classList.remove("is-loading", "is-pending-swap");
+    }
+    if (dom.lightboxSpinner) dom.lightboxSpinner.hidden = true;
+    dom.lightboxImg.src = hdUrl;
+    triggerLightboxTransition(direction);
+    return;
+  }
+
+  const hasCachedThumb = Boolean(thumbUrl && thumbUrl !== hdUrl && isUrlReadyInBrowserCache(thumbUrl));
+  if (hasCachedThumb) {
+    if (dom.lightboxMediaWrap) {
+      dom.lightboxMediaWrap.classList.remove("is-pending-swap");
+      dom.lightboxMediaWrap.classList.add("is-loading");
+    }
+    dom.lightboxImg.src = thumbUrl;
+    triggerLightboxTransition(direction);
+  } else {
+    if (dom.lightboxMediaWrap) {
+      dom.lightboxMediaWrap.classList.remove("is-loading");
+      dom.lightboxMediaWrap.classList.add("is-pending-swap");
+    }
+  }
+  if (dom.lightboxSpinner) dom.lightboxSpinner.hidden = false;
+
+  if (!hdEntry) return;
+  hdEntry.promise.then((resolved) => {
+    if (renderToken !== state.lightboxRenderToken || dom.lightboxModal.hidden) return;
+    if (resolved.status === "ready") {
+      dom.lightboxImg.src = resolved.url;
+    }
+    if (dom.lightboxMediaWrap) {
+      const wasPendingSwap = dom.lightboxMediaWrap.classList.contains("is-pending-swap");
+      dom.lightboxMediaWrap.classList.remove("is-loading", "is-pending-swap");
+      if (wasPendingSwap) triggerLightboxTransition(direction);
+    }
+    if (dom.lightboxSpinner) dom.lightboxSpinner.hidden = true;
+  });
 }
 
 // ============================================================================

@@ -81,10 +81,10 @@ export function getGalleryThumbUrl(rawUrl) {
 }
 
 /**
- * Visualizacao em tela cheia (Lightbox): f_auto, q_auto, w_1400.
+ * Visualizacao em tela cheia (Lightbox): f_auto, q_auto, w_1200, c_limit.
  */
 export function getLightboxImageUrl(rawUrl) {
-  return injectCloudinaryTransform(rawUrl, "f_auto,q_auto,w_1400");
+  return injectCloudinaryTransform(rawUrl, "f_auto,q_auto,w_1200,c_limit");
 }
 
 /**
