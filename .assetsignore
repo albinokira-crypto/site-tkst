@@ -1,0 +1,25 @@
+# wrangler and dev files excluded from static upload
+.wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+.git
+.gitignore
+.assetsignore
+.DS_Store
+.npmrc
+/_worker.js
+/_routes.json
+/functions
+/_redirects
+/wrangler.jsonc
+/vercel.json
+/server-local.py
+/abrir-site.bat
+/setup_supabase.sql
+/config.example.js
+/README.md
+/DESIGN.md
+/site-tkst.md
+node_modules
+__pycache__
