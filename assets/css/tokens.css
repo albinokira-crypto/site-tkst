@@ -1,0 +1,95 @@
+/* ============================================================================
+   TKST Cyber-Dojo 3D Obsidian - Design Tokens & Self-Hosted Typography
+   ============================================================================ */
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-600-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/barlow-condensed-700-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+}
+
+:root {
+  /* Paleta Futurista Sumi-e Obsidian + Shotokan Crimson */
+  --color-bg: #07080c;
+  --color-surface: #0f1219;
+  --color-surface-elevated: #161b26;
+  --color-surface-hover: #1d2332;
+  --color-border: #262c3d;
+  --color-border-strong: #3a4259;
+
+  --color-primary: #e11d2e;
+  --color-primary-hover: #c11524;
+  --color-primary-soft: rgba(225, 29, 46, 0.14);
+  --color-on-primary: #f5f4f0;
+
+  --color-text: #f5f4f0;
+  --color-text-secondary: #c4c9d6;
+  --color-text-muted: #8790a6;
+
+  /* Estados semanticos */
+  --color-status-open: #16a34a;
+  --color-status-open-bg: rgba(22, 163, 74, 0.14);
+  --color-status-soon: #d97706;
+  --color-status-soon-bg: rgba(217, 119, 6, 0.14);
+  --color-status-done: #94a3b8;
+  --color-status-done-bg: rgba(148, 163, 184, 0.12);
+  --color-danger: #ef4444;
+  --color-danger-bg: rgba(239, 68, 68, 0.14);
+
+  /* Tipografia */
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+
+  /* Geometria consistente */
+  --radius-none: 0px;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-full: 9999px;
+
+  /* Espacamento */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Camadas de z-index */
+  --z-bg3d: 0;
+  --z-stage: 2;
+  --z-header: 40;
+  --z-social-dock: 45;
+  --z-drawer: 50;
+  --z-modal: 60;
+  --z-lightbox: 70;
+  --z-toast: 80;
+
+  /* Layout */
+  --container-max: 1320px;
+  --container-pad: clamp(16px, 3.6vw, 40px);
+  --header-height: 74px;
+
+  /* Movimento */
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 180ms;
+  --duration-base: 320ms;
+}

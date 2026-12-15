@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Área do Mestre | TKST Admin</title>
+  <meta name="description" content="Painel administrativo protegido para gerenciamento do site oficial TKST.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#07080C">
+
+  <link rel="icon" type="image/png" href="./assets/images/favicon.png">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261214d">
+  <link rel="stylesheet" href="./assets/css/admin.css?v=20261214d">
+</head>
+<body>
+  <a class="skip-link" href="#main">Pular para o conteúdo</a>
+
+  <!-- Tela de Login (bloqueada ate autenticar no Supabase Auth) -->
+  <main id="main" class="auth-shell">
+    <section class="auth-card" aria-labelledby="authTitle">
+      <div class="auth-brand">
+        <img
+          src="./assets/images/logo-tkst.png"
+          alt="Logo TKST"
+          width="54"
+          height="54"
+        >
+        <div>
+          <h1 id="authTitle">Área do Mestre</h1>
+          <p>Painel Administrativo TKST</p>
+        </div>
+      </div>
+
+      <div id="configWarningLogin" class="alert alert-warning" hidden>
+        <strong>Configuração pendente:</strong> preencha <code>SUPABASE_URL</code> e <code>SUPABASE_ANON_KEY</code> no arquivo <code>config.js</code> antes de entrar.
+      </div>
+
+      <form id="loginForm" class="stack-form" novalidate>
+        <div class="field-group">
+          <label for="loginEmail">E-mail de Acesso</label>
+          <input
+            id="loginEmail"
+            type="email"
+            autocomplete="email"
+            placeholder="sensei@tkst.com.br"
+            required
+          >
+        </div>
+
+        <div class="field-group">
+          <label for="loginPassword">Senha</label>
+          <input
+            id="loginPassword"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Digite sua senha"
+            required
+          >
+        </div>
+
+        <p id="loginError" class="form-error" role="alert" hidden></p>
+
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary btn-full">
+          Entrar no Painel
+        </button>
+      </form>
+
+      <div class="auth-footer">
+        <a href="./" class="back-site-link">Voltar para o site público</a>
+      </div>
+    </section>
+  </main>
+
+  <!-- Workspace Administrativo (visivel apenas para administrador ativo) -->
+  <div id="adminWorkspace" class="admin-shell" hidden>
+    <header class="admin-header">
+      <div class="admin-container admin-header-inner">
+        <div class="admin-brand">
+          <img src="./assets/images/logo-tkst.png" alt="Logo TKST" width="38" height="38">
+          <div>
+            <strong>TKST Admin</strong>
+            <span id="adminUserMeta">Sessão ativa</span>
+          </div>
+        </div>
+
+        <div class="admin-header-actions">
+          <a href="./" class="btn btn-secondary btn-sm">Ver Site</a>
+          <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">Sair</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="admin-container admin-main">
+      <div id="cloudinaryWarning" class="alert alert-warning" hidden>
+        <strong>Cloudinary pendente:</strong> configure <code>CLOUDINARY_CLOUD_NAME</code> e <code>CLOUDINARY_UPLOAD_PRESET</code> em <code>config.js</code> para subir imagens e vídeos diretamente.
+      </div>
+
+      <nav class="admin-tabs" role="tablist" aria-label="Seções do painel administrativo">
+        <button type="button" class="admin-tab is-active" role="tab" aria-selected="true" data-tab="eventos">
+          Gerenciar Eventos
+        </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="fotos">
+          Subir Fotos
+        </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="videos">
+          Subir Vídeos
+        </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="personalizar" data-master-only hidden>
+          Personalizar Site
+        </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="acessos" data-master-only hidden>
+          Acessos (Equipe)
+        </button>
+      </nav>
+
+      <!-- ================================================================
+           ABA 1: GERENCIAR EVENTOS
+           ================================================================ -->
+      <section id="tab-eventos" class="tab-panel" role="tabpanel">
+        <div class="admin-two-col">
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2 id="eventFormTitle">Novo Evento</h2>
+              <button type="button" id="eventCancelEditBtn" class="btn btn-ghost btn-sm" hidden>
+                Cancelar edição
+              </button>
+            </div>
+
+            <form id="eventForm" class="stack-form">
+              <input type="hidden" id="eventId">
+
+              <div class="field-group">
+                <label for="eventTitle">Título do Evento</label>
+                <input id="eventTitle" type="text" placeholder="Ex: Exame de Faixa 2º Semestre" required>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="eventDate">Data</label>
+                  <input id="eventDate" type="date" required>
+                </div>
+                <div class="field-group">
+                  <label for="eventTime">Horário (opcional)</label>
+                  <input id="eventTime" type="text" placeholder="Ex: 09h00">
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="eventLocation">Local</label>
+                <input id="eventLocation" type="text" placeholder="Ex: QG TKST (Capela)" required>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="eventStatus">Status</label>
+                  <select id="eventStatus" required>
+                    <option value="Inscrições Abertas">Inscrições Abertas</option>
+                    <option value="Em Breve">Em Breve</option>
+                    <option value="Realizado">Realizado</option>
+                  </select>
+                </div>
+
+                <div class="field-group">
+                  <label for="eventLink">Link de Inscrição (opcional)</label>
+                  <input id="eventLink" type="url" placeholder="https://...">
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="eventDescription">Descrição</label>
+                <textarea id="eventDescription" rows="4" placeholder="Detalhes sobre requisitos, taxas ou programação" required></textarea>
+              </div>
+
+              <button type="submit" id="eventSubmitBtn" class="btn btn-primary btn-full">
+                Salvar Evento
+              </button>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Eventos Cadastrados</h2>
+              <span id="eventsCount" class="count-pill">0</span>
+            </div>
+            <div id="adminEventsList" class="admin-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           ABA 2: SUBIR FOTOS
+           ================================================================ -->
+      <section id="tab-fotos" class="tab-panel" role="tabpanel" hidden>
+        <div class="admin-two-col">
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Enviar Fotos para o Dojo</h2>
+            </div>
+
+            <form id="photoUploadForm" class="stack-form">
+              <div class="field-group">
+                <label for="photoFilesInput">Selecionar Imagens (múltiplas)</label>
+                <div id="photoDropzone" class="dropzone">
+                  <input
+                    id="photoFilesInput"
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    class="dropzone-input"
+                  >
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="1"></rect>
+                    <circle cx="8.5" cy="9.5" r="1.5"></circle>
+                    <path d="M21 15l-5-5L5 20"></path>
+                  </svg>
+                  <p><strong>Arraste fotos aqui</strong> ou toque para escolher do celular ou PC</p>
+                  <span>JPG, PNG ou WebP otimizados automaticamente pelo Cloudinary</span>
+                </div>
+              </div>
+
+              <div id="photoQueueWrap" class="queue-preview" hidden>
+                <div class="queue-header">
+                  <span id="photoQueueSummary">0 arquivos selecionados</span>
+                  <button type="button" id="clearPhotoQueueBtn" class="text-btn">Limpar</button>
+                </div>
+                <div id="photoQueueThumbs" class="queue-thumbs"></div>
+              </div>
+
+              <div class="field-group">
+                <label for="photoCategorySelect">Categoria</label>
+                <select id="photoCategorySelect">
+                  <option value="Treinos">Treinos</option>
+                  <option value="Exame de Faixa">Exame de Faixa</option>
+                  <option value="Campeonatos">Campeonatos</option>
+                  <option value="Eventos">Eventos</option>
+                  <option value="__custom__">Outra categoria...</option>
+                </select>
+              </div>
+
+              <div class="field-group" id="photoCustomCatWrap" hidden>
+                <label for="photoCustomCategory">Nome da Nova Categoria</label>
+                <input id="photoCustomCategory" type="text" placeholder="Ex: Seminário de Kata">
+              </div>
+
+              <div class="field-group">
+                <label for="photoCaption">Legenda (opcional)</label>
+                <input id="photoCaption" type="text" placeholder="Ex: Turma infantil durante treino de Kihon">
+              </div>
+
+              <div id="photoProgressWrap" class="progress-box" hidden>
+                <div class="progress-meta">
+                  <span id="photoProgressText">Preparando envio...</span>
+                  <span id="photoProgressPct">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="photoProgressBar" class="progress-fill"></div>
+                </div>
+              </div>
+
+              <button type="submit" id="photoSubmitBtn" class="btn btn-primary btn-full">
+                Enviar Fotos
+              </button>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Fotos Publicadas</h2>
+              <span id="photosCount" class="count-pill">0</span>
+            </div>
+            <div id="adminPhotosList" class="admin-media-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           ABA 3: SUBIR VIDEOS
+           ================================================================ -->
+      <section id="tab-videos" class="tab-panel" role="tabpanel" hidden>
+        <div class="admin-two-col">
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Adicionar Vídeo</h2>
+            </div>
+
+            <div class="source-switch" role="group" aria-label="Origem do vídeo">
+              <button type="button" class="source-btn is-active" data-video-source="cloudinary">
+                Upload direto (Cloudinary)
+              </button>
+              <button type="button" class="source-btn" data-video-source="youtube">
+                Colar link do YouTube
+              </button>
+            </div>
+
+            <form id="videoUploadForm" class="stack-form">
+              <div class="field-group">
+                <label for="videoTitle">Título do Vídeo</label>
+                <input id="videoTitle" type="text" placeholder="Ex: Kata Heian Shodan - Demonstração" required>
+              </div>
+
+              <div class="field-group">
+                <label for="videoCategorySelect">Categoria</label>
+                <select id="videoCategorySelect">
+                  <option value="Treinos">Treinos</option>
+                  <option value="Exame de Faixa">Exame de Faixa</option>
+                  <option value="Campeonatos">Campeonatos</option>
+                  <option value="Kata">Kata</option>
+                  <option value="__custom__">Outra categoria...</option>
+                </select>
+              </div>
+
+              <div class="field-group" id="videoCustomCatWrap" hidden>
+                <label for="videoCustomCategory">Nome da Nova Categoria</label>
+                <input id="videoCustomCategory" type="text" placeholder="Ex: Kumite">
+              </div>
+
+              <div id="videoCloudinaryBlock" class="field-group">
+                <label for="videoFileInput">Arquivo de Vídeo</label>
+                <div id="videoDropzone" class="dropzone">
+                  <input id="videoFileInput" type="file" accept="video/*" class="dropzone-input">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                    <rect x="1" y="5" width="15" height="14" rx="1"></rect>
+                  </svg>
+                  <p id="videoFileName"><strong>Arraste o vídeo aqui</strong> ou toque para escolher</p>
+                  <span>MP4, MOV ou WebM (capa .jpg gerada automaticamente)</span>
+                </div>
+              </div>
+
+              <div id="videoYoutubeBlock" class="field-group" hidden>
+                <label for="videoYoutubeUrl">Link do YouTube</label>
+                <input id="videoYoutubeUrl" type="url" placeholder="https://www.youtube.com/watch?v=... ou https://youtu.be/...">
+                <div id="youtubePreview" class="yt-preview" hidden>
+                  <img id="youtubePreviewImg" src="" alt="Prévia da miniatura do YouTube">
+                </div>
+              </div>
+
+              <div id="videoProgressWrap" class="progress-box" hidden>
+                <div class="progress-meta">
+                  <span id="videoProgressText">Enviando vídeo...</span>
+                  <span id="videoProgressPct">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="videoProgressBar" class="progress-fill"></div>
+                </div>
+              </div>
+
+              <button type="submit" id="videoSubmitBtn" class="btn btn-primary btn-full">
+                Publicar Vídeo
+              </button>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Vídeos Publicados</h2>
+              <span id="videosCount" class="count-pill">0</span>
+            </div>
+            <div id="adminVideosList" class="admin-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           ABA 4: PERSONALIZAR SITE (CMS COMPLETO - EXCLUSIVO MESTRE)
+           ================================================================ -->
+      <section id="tab-personalizar" class="tab-panel" role="tabpanel" hidden>
+        <form id="cmsForm" class="cms-grid">
+          <!-- Bloco Imagens & Logo -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Logo e Imagem Principal</h2>
+            </div>
+
+            <div class="stack-form">
+              <div class="media-edit-box">
+                <img id="cmsLogoPreview" src="./assets/images/logo-tkst.png" alt="Logo atual" class="media-preview-logo">
+                <div class="media-edit-controls">
+                  <label for="cmsLogoUrl">URL da Logo Oficial</label>
+                  <input id="cmsLogoUrl" type="text" placeholder="./assets/images/logo-tkst.png ou https://...">
+                  <div class="inline-btn-row">
+                    <label class="btn btn-secondary btn-sm file-btn">
+                      Trocar Logo (Upload)
+                      <input id="cmsLogoFile" type="file" accept="image/*" hidden>
+                    </label>
+                    <button type="button" id="cmsLogoResetBtn" class="btn btn-ghost btn-sm">Restaurar padrão</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="media-edit-box">
+                <img id="cmsHeroPreview" src="./assets/images/hero-dojo.jpg" alt="Fundo atual do Hero" class="media-preview-hero">
+                <div class="media-edit-controls">
+                  <label for="cmsHeroImgUrl">URL da Foto de Fundo (Hero)</label>
+                  <input id="cmsHeroImgUrl" type="text" placeholder="./assets/images/hero-dojo.jpg ou https://...">
+                  <div class="inline-btn-row">
+                    <label class="btn btn-secondary btn-sm file-btn">
+                      Trocar Foto (Upload)
+                      <input id="cmsHeroFile" type="file" accept="image/*" hidden>
+                    </label>
+                    <button type="button" id="cmsHeroResetBtn" class="btn btn-ghost btn-sm">Restaurar padrão</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="cmsUploadProgress" class="progress-box" hidden>
+                <div class="progress-meta">
+                  <span id="cmsUploadText">Enviando imagem...</span>
+                  <span id="cmsUploadPct">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="cmsUploadBar" class="progress-fill"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bloco Identidade & Textos Principais -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Identidade e Tela Inicial</h2>
+            </div>
+
+            <div class="stack-form">
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsNomeCompleto">Nome Oficial do Dojo (Topo)</label>
+                  <input id="cmsNomeCompleto" type="text" required>
+                </div>
+                <div class="field-group">
+                  <label for="cmsNomeCurto">Sigla</label>
+                  <input id="cmsNomeCurto" type="text">
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsSubtitulo">Filiação / Subtítulo</label>
+                  <input id="cmsSubtitulo" type="text">
+                </div>
+                <div class="field-group">
+                  <label for="cmsCnpj">CNPJ</label>
+                  <input id="cmsCnpj" type="text">
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="cmsSensei">Sensei Responsável</label>
+                <input id="cmsSensei" type="text">
+              </div>
+
+              <div class="field-group">
+                <label for="cmsHeroEyebrow">Linha Superior do Hero</label>
+                <input id="cmsHeroEyebrow" type="text">
+              </div>
+
+              <div class="field-group">
+                <label for="cmsHeroTitulo">Título Principal (Hero)</label>
+                <input id="cmsHeroTitulo" type="text" required>
+              </div>
+
+              <div class="field-group">
+                <label for="cmsFraseKarate">Frase de Destaque</label>
+                <textarea id="cmsFraseKarate" rows="2"></textarea>
+              </div>
+
+              <div class="field-group">
+                <label for="cmsHeroCtaTexto">Texto do Botão WhatsApp</label>
+                <input id="cmsHeroCtaTexto" type="text">
+              </div>
+            </div>
+          </div>
+
+          <!-- Bloco Institucional & Titulos das Abas -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Textos Institucionais e Abas</h2>
+            </div>
+
+            <div class="stack-form">
+              <div class="field-group">
+                <label for="cmsSobreTitulo">Título do Bloco Institucional (Patrocinadores)</label>
+                <input id="cmsSobreTitulo" type="text">
+              </div>
+
+              <div class="field-group">
+                <label for="cmsSobreTexto">Texto Institucional</label>
+                <textarea id="cmsSobreTexto" rows="3"></textarea>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsEventosTitulo">Título da Aba Eventos</label>
+                  <input id="cmsEventosTitulo" type="text">
+                </div>
+                <div class="field-group">
+                  <label for="cmsEventosSubtitulo">Subtítulo da Aba Eventos</label>
+                  <input id="cmsEventosSubtitulo" type="text">
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsFotosTitulo">Título da Aba Fotos</label>
+                  <input id="cmsFotosTitulo" type="text">
+                </div>
+                <div class="field-group">
+                  <label for="cmsFotosSubtitulo">Subtítulo da Aba Fotos</label>
+                  <input id="cmsFotosSubtitulo" type="text">
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsVideosTitulo">Título da Aba Vídeos</label>
+                  <input id="cmsVideosTitulo" type="text">
+                </div>
+                <div class="field-group">
+                  <label for="cmsVideosSubtitulo">Subtítulo da Aba Vídeos</label>
+                  <input id="cmsVideosSubtitulo" type="text">
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsContatoTitulo">Título da Aba Dojo &amp; Contato</label>
+                  <input id="cmsContatoTitulo" type="text">
+                </div>
+                <div class="field-group">
+                  <label for="cmsContatoSubtitulo">Subtítulo da Aba Dojo &amp; Contato</label>
+                  <input id="cmsContatoSubtitulo" type="text">
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsPatrocinadorTitulo">Título da Aba Área do Patrocinador</label>
+                  <input id="cmsPatrocinadorTitulo" type="text">
+                </div>
+                <div class="field-group">
+                  <label for="cmsPatrocinadorSubtitulo">Subtítulo da Aba Área do Patrocinador</label>
+                  <input id="cmsPatrocinadorSubtitulo" type="text">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bloco Redes Sociais & Contatos -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>WhatsApp, Facebook e Instagram</h2>
+            </div>
+
+            <div class="stack-form">
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsWhatsappNumero">WhatsApp Fale Conosco (com 55 e DDD)</label>
+                  <input id="cmsWhatsappNumero" type="text" placeholder="5521972114672">
+                </div>
+                <div class="field-group">
+                  <label for="cmsMatriculaUrl">Link de Matrícula Online (opcional)</label>
+                  <input id="cmsMatriculaUrl" type="url" placeholder="https://...">
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="cmsWhatsappMensagem">Mensagem Automática do WhatsApp</label>
+                <input id="cmsWhatsappMensagem" type="text">
+              </div>
+
+              <div class="field-group">
+                <label for="cmsFacebookUrl">Link da Página no Facebook</label>
+                <input id="cmsFacebookUrl" type="url" placeholder="https://facebook.com/suapagina">
+              </div>
+
+              <div class="field-group">
+                <label for="cmsInstagramUrl">Link do Perfil no Instagram</label>
+                <input id="cmsInstagramUrl" type="url" placeholder="https://instagram.com/seuperfil">
+              </div>
+            </div>
+          </div>
+
+          <!-- Bloco Sub-abas da Area do Patrocinador -->
+          <div class="panel-card cms-span-2">
+            <div class="panel-card-header">
+              <div>
+                <h2>Sub-abas da Área do Patrocinador</h2>
+                <p class="field-hint">Adicione, reordene ou edite o nome e o conteúdo de cada sub-aba exibida aos patrocinadores no site público.</p>
+              </div>
+              <div class="panel-header-actions">
+                <button type="button" id="addSponsorSubtabBtn" class="btn btn-secondary btn-sm">+ Nova Sub-aba</button>
+                <button type="submit" class="btn btn-primary btn-sm" data-cms-submit>Salvar Alterações</button>
+              </div>
+            </div>
+
+            <div id="cmsSponsorUploadProgress" class="progress-box" hidden>
+              <div class="progress-meta">
+                <span id="cmsSponsorUploadText">Enviando imagem...</span>
+                <span id="cmsSponsorUploadPct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div id="cmsSponsorUploadBar" class="progress-fill"></div>
+              </div>
+            </div>
+
+            <div id="cmsSponsorTabsEditor" class="editor-stack"></div>
+          </div>
+
+          <!-- Bloco Unidades & Horarios -->
+          <div class="panel-card cms-span-2">
+            <div class="panel-card-header">
+              <h2>Unidades e Horários de Treino</h2>
+            </div>
+
+            <div class="cms-subgrid">
+              <div>
+                <div class="subbar">
+                  <h3>Unidades</h3>
+                  <button type="button" id="addUnitBtn" class="btn btn-secondary btn-sm">+ Adicionar Unidade</button>
+                </div>
+                <div id="cmsUnitsEditor" class="editor-stack"></div>
+              </div>
+
+              <div>
+                <div class="subbar">
+                  <h3>Grades de Horário</h3>
+                  <button type="button" id="addScheduleBtn" class="btn btn-secondary btn-sm">+ Adicionar Horário</button>
+                </div>
+                <div id="cmsSchedulesEditor" class="editor-stack"></div>
+              </div>
+            </div>
+
+            <div class="cms-save-bar">
+              <button type="submit" id="cmsSaveBtn" class="btn btn-primary" data-cms-submit>
+                Salvar Todas as Alterações do Site
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- ================================================================
+           ABA 5: ACESSOS / EQUIPE (EXCLUSIVO MESTRE PRINCIPAL)
+           ================================================================ -->
+      <section id="tab-acessos" class="tab-panel" role="tabpanel" hidden>
+        <div class="admin-two-col">
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Autorizar Auxiliar ou Mestre</h2>
+            </div>
+
+            <form id="accessForm" class="stack-form">
+              <div class="field-group">
+                <label for="accessName">Nome da Pessoa</label>
+                <input id="accessName" type="text" placeholder="Ex: Sensei Drielle" required>
+              </div>
+
+              <div class="field-group">
+                <label for="accessEmail">E-mail de Login</label>
+                <input id="accessEmail" type="email" placeholder="auxiliar@tkst.com.br" required>
+              </div>
+
+              <div class="field-group">
+                <label for="accessLevel">Nível de Permissão</label>
+                <select id="accessLevel">
+                  <option value="auxiliar">Auxiliar (Eventos, Fotos e Vídeos)</option>
+                  <option value="master">Mestre Principal (Acesso Total)</option>
+                </select>
+              </div>
+
+              <div class="alert alert-info">
+                Para o novo colaborador conseguir entrar em <code>/admin</code>, autorize o e-mail aqui e também crie a senha dele em <strong>Authentication &gt; Users</strong> no painel do Supabase.
+              </div>
+
+              <button type="submit" id="accessSubmitBtn" class="btn btn-primary btn-full">
+                Adicionar Acesso
+              </button>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Administradores Reconhecidos</h2>
+              <span id="accessCount" class="count-pill">0</span>
+            </div>
+            <div id="adminAccessList" class="admin-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Modal de confirmacao de exclusao -->
+  <div id="confirmModal" class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" hidden>
+    <div class="confirm-backdrop" id="confirmBackdrop"></div>
+    <div class="confirm-card">
+      <h3 id="confirmTitle">Confirmar exclusão</h3>
+      <p id="confirmMessage">Tem certeza de que deseja remover este item?</p>
+      <div class="confirm-actions">
+        <button type="button" id="confirmCancelBtn" class="btn btn-secondary btn-sm">Cancelar</button>
+        <button type="button" id="confirmOkBtn" class="btn btn-danger btn-sm">Excluir</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="./assets/js/admin.js?v=20261214d"></script>
+</body>
+</html>

@@ -1,0 +1,1045 @@
+/**
+ * Controlador do site publico TKST (Vitrine 3D + Abas em Tela Cheia + CMS Supabase).
+ * - Carrega conteudo editavel da tabela site_config (mesclado com config.js)
+ * - Controla fundo 3D WebGL em toda a navegacao (pausado apenas no Lightbox)
+ * - Alterna entre Inicio, Eventos, Fotos, Videos e Dojo & Contato diretamente na pagina
+ * - Sincroniza com window.location.hash para suportar botao Voltar no celular/PC
+ * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
+ */
+
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js";
+import { loadSiteContent, resolveEditableImageUrl } from "./site-content.js";
+import { initBackground3D } from "./bg-3d.js";
+import {
+  buildWhatsAppLink,
+  escapeHtml,
+  extractYouTubeId,
+  formatEventDate,
+  getCloudinaryVideoPoster,
+  getGalleryThumbUrl,
+  getLightboxImageUrl,
+  getOptimizedVideoUrl,
+  getYouTubeEmbedUrl,
+  getYouTubeThumbnailUrl,
+  sanitizeUrl
+} from "./media-utils.js";
+
+const PHOTOS_PAGE_SIZE = 12;
+const VIDEOS_PAGE_SIZE = 6;
+const VALID_TABS = new Set(["inicio", "eventos", "fotos", "videos", "patrocinador", "contato"]);
+const DEFAULT_CATEGORIES = ["Exame de Faixa", "Campeonatos", "Treinos"];
+
+const DEMO_EVENTS = [
+  {
+    id: "demo-1",
+    titulo: "Exame Oficial de Graduação Kyu",
+    data_evento: "2026-12-19",
+    horario: "09h00",
+    local: "QG TKST (Capela)",
+    descricao: "Avaliação prática de Kihon, Kata e Kumite para alunos da faixa branca à marrom.",
+    status: "Inscrições Abertas",
+    link_inscricao: ""
+  },
+  {
+    id: "demo-2",
+    titulo: "Seminário Técnico de Kata Shotokan",
+    data_evento: "2027-01-24",
+    horario: "14h30",
+    local: "Santo Aleixo",
+    descricao: "Imersão nos princípios de Kime, Zanshin e ritmo nos katas tradicionais.",
+    status: "Em Breve",
+    link_inscricao: ""
+  }
+];
+
+const DEMO_PHOTOS = [
+  {
+    id: "demo-f1",
+    url: "./assets/images/dojo-training.jpg",
+    legenda: "Treino de Kumite tradicional com foco em precisão e distância.",
+    categoria: "Treinos"
+  },
+  {
+    id: "demo-f2",
+    url: "./assets/images/hero-dojo.jpg",
+    legenda: "Concentração antes do início da sessão no tatame.",
+    categoria: "Exame de Faixa"
+  }
+];
+
+const state = {
+  siteInfo: null,
+  activeTab: "inicio",
+  activeSponsorSubtabIdx: 0,
+  bg3d: { setPaused: () => {} },
+
+  eventsLoaded: false,
+  mediaInitialized: false,
+
+  photos: [],
+  photoOffset: 0,
+  photoCategory: "Todos",
+  hasMorePhotos: false,
+  loadingPhotos: false,
+
+  videos: [],
+  videoOffset: 0,
+  videoCategory: "Todos",
+  hasMoreVideos: false,
+  loadingVideos: false,
+
+  lightboxIndex: 0,
+  lastFocusedElement: null,
+  logoTapCount: 0,
+  logoTapTimer: null
+};
+
+const dom = {
+  bg3dCanvas: document.getElementById("bg3dCanvas"),
+  heroBgImg: document.getElementById("heroBgImg"),
+  brandHomeLink: document.getElementById("brandHomeLink"),
+  brandLogoImg: document.getElementById("brandLogoImg"),
+  headerDojoName: document.getElementById("headerDojoName"),
+  headerDojoSub: document.getElementById("headerDojoSub"),
+  masterShortcutBtn: document.getElementById("masterShortcutBtn"),
+
+  menuToggle: document.getElementById("menuToggle"),
+  mobileDrawer: document.getElementById("mobileDrawer"),
+  tabTriggers: document.querySelectorAll("[data-tab-trigger]"),
+  views: {
+    inicio: document.getElementById("view-inicio"),
+    eventos: document.getElementById("view-eventos"),
+    fotos: document.getElementById("view-fotos"),
+    videos: document.getElementById("view-videos"),
+    patrocinador: document.getElementById("view-patrocinador"),
+    contato: document.getElementById("view-contato")
+  },
+
+  heroEyebrow: document.getElementById("heroEyebrow"),
+  heroTitle: document.getElementById("heroTitle"),
+  heroQuote: document.getElementById("heroQuote"),
+  heroWhatsappBtn: document.getElementById("heroWhatsappBtn"),
+  heroCtaLabel: document.getElementById("heroCtaLabel"),
+  sponsorLogoImg: document.getElementById("sponsorLogoImg"),
+  sobreTituloCard: document.getElementById("sobreTituloCard"),
+  sobreTextoCard: document.getElementById("sobreTextoCard"),
+  sponsorCnpj: document.getElementById("sponsorCnpj"),
+  sponsorFiliacao: document.getElementById("sponsorFiliacao"),
+  setupNotice: document.getElementById("setupNotice"),
+  setupNoticeClose: document.getElementById("setupNoticeClose"),
+
+  dockWhatsapp: document.getElementById("dockWhatsapp"),
+  dockFacebook: document.getElementById("dockFacebook"),
+  dockInstagram: document.getElementById("dockInstagram"),
+
+  eventosViewTitle: document.getElementById("eventosViewTitle"),
+  eventosViewSubtitle: document.getElementById("eventosViewSubtitle"),
+  fotosViewTitle: document.getElementById("fotosViewTitle"),
+  fotosViewSubtitle: document.getElementById("fotosViewSubtitle"),
+  videosViewTitle: document.getElementById("videosViewTitle"),
+  videosViewSubtitle: document.getElementById("videosViewSubtitle"),
+  patrocinadorViewTitle: document.getElementById("patrocinadorViewTitle"),
+  patrocinadorViewSubtitle: document.getElementById("patrocinadorViewSubtitle"),
+  sponsorSubtabsBar: document.getElementById("sponsorSubtabsBar"),
+  sponsorSubtabPanel: document.getElementById("sponsorSubtabPanel"),
+  contatoViewTitle: document.getElementById("contatoViewTitle"),
+  contatoViewSubtitle: document.getElementById("contatoViewSubtitle"),
+
+  eventsList: document.getElementById("eventsList"),
+  photoFilters: document.getElementById("photoFilters"),
+  photosGrid: document.getElementById("photosGrid"),
+  photosLoadMoreWrap: document.getElementById("photosLoadMoreWrap"),
+  photosLoadMoreBtn: document.getElementById("photosLoadMoreBtn"),
+  videoFilters: document.getElementById("videoFilters"),
+  videosGrid: document.getElementById("videosGrid"),
+  videosLoadMoreWrap: document.getElementById("videosLoadMoreWrap"),
+  videosLoadMoreBtn: document.getElementById("videosLoadMoreBtn"),
+
+  modalSobreTitle: document.getElementById("modalSobreTitle"),
+  modalSobreText: document.getElementById("modalSobreText"),
+  modalSensei: document.getElementById("modalSensei"),
+  modalCnpj: document.getElementById("modalCnpj"),
+  modalFiliacao: document.getElementById("modalFiliacao"),
+  modalUnitsList: document.getElementById("modalUnitsList"),
+  modalScheduleList: document.getElementById("modalScheduleList"),
+  modalWhatsappBtn: document.getElementById("modalWhatsappBtn"),
+  modalMatriculaBtn: document.getElementById("modalMatriculaBtn"),
+  modalSocialLinks: document.getElementById("modalSocialLinks"),
+
+  lightboxModal: document.getElementById("lightboxModal"),
+  lightboxImg: document.getElementById("lightboxImg"),
+  lightboxCaption: document.getElementById("lightboxCaption"),
+  lightboxCategory: document.getElementById("lightboxCategory"),
+  lightboxCounter: document.getElementById("lightboxCounter"),
+  lightboxCloseBtn: document.getElementById("lightboxCloseBtn"),
+  lightboxPrevBtn: document.getElementById("lightboxPrevBtn"),
+  lightboxNextBtn: document.getElementById("lightboxNextBtn"),
+  publicToastContainer: document.getElementById("publicToastContainer")
+};
+
+// ============================================================================
+// Inicializacao
+// ============================================================================
+
+document.addEventListener("DOMContentLoaded", async () => {
+  setupNavigation();
+  setupSecretAdminAccess();
+  setupLightbox();
+
+  window.requestAnimationFrame(() => {
+    initBackground3D(dom.bg3dCanvas).then((ctrl) => {
+      state.bg3d = ctrl;
+    });
+  });
+
+  state.siteInfo = await loadSiteContent();
+  hydrateSiteContent(state.siteInfo);
+
+  // Abre automaticamente a aba se o visitante entrou por link direto (ex: #fotos)
+  const initialHash = window.location.hash.replace("#", "").toLowerCase();
+  if (VALID_TABS.has(initialHash) && initialHash !== "inicio") {
+    switchTabView(initialHash, { updateHash: false });
+  }
+
+  if (!isSupabaseConfigured()) {
+    dom.setupNotice.hidden = false;
+    if (dom.setupNoticeClose) {
+      dom.setupNoticeClose.addEventListener("click", () => {
+        dom.setupNotice.hidden = true;
+      });
+    }
+    return;
+  }
+
+  checkActiveAdminShortcut();
+});
+
+// ============================================================================
+// Hidratacao Dinamica do CMS (Logo, Textos, Imagens, Unidades e Redes)
+// ============================================================================
+
+function hydrateSiteContent(info) {
+  const logoSrc = resolveEditableImageUrl(info.logoUrl, "./assets/images/logo-tkst.png", "f_auto,q_auto,w_240");
+  const heroSrc = resolveEditableImageUrl(info.heroImagemUrl, "./assets/images/hero-dojo.jpg", "f_auto,q_auto,w_1600");
+
+  if (dom.brandLogoImg) dom.brandLogoImg.src = logoSrc;
+  if (dom.sponsorLogoImg) dom.sponsorLogoImg.src = logoSrc;
+  if (dom.heroBgImg) dom.heroBgImg.src = heroSrc;
+
+  if (dom.headerDojoName) dom.headerDojoName.textContent = info.nomeCompleto;
+  if (dom.headerDojoSub) {
+    const subParts = [info.nomeCurto, info.subtitulo].filter(Boolean);
+    dom.headerDojoSub.textContent = subParts.join(" · ");
+  }
+
+  if (dom.heroEyebrow) dom.heroEyebrow.textContent = info.heroEyebrow;
+  if (dom.heroTitle) dom.heroTitle.textContent = info.heroTitulo;
+  if (dom.heroQuote) dom.heroQuote.textContent = info.fraseKarate;
+  if (dom.heroCtaLabel) dom.heroCtaLabel.textContent = info.heroCtaTexto || "Fale Conosco no WhatsApp";
+
+  if (dom.sobreTituloCard) dom.sobreTituloCard.textContent = info.sobreTitulo;
+  if (dom.sobreTextoCard) dom.sobreTextoCard.textContent = info.sobreTexto;
+  if (dom.sponsorCnpj) dom.sponsorCnpj.textContent = info.cnpj ? `CNPJ ${info.cnpj}` : "";
+  if (dom.sponsorFiliacao) dom.sponsorFiliacao.textContent = info.subtitulo || "";
+
+  // Titulos e subtitulos das abas
+  if (dom.eventosViewTitle) dom.eventosViewTitle.textContent = info.eventosTitulo || "Calendário de Eventos";
+  if (dom.eventosViewSubtitle) dom.eventosViewSubtitle.textContent = info.eventosSubtitulo || "";
+  if (dom.fotosViewTitle) dom.fotosViewTitle.textContent = info.fotosTitulo || "Galeria de Fotos";
+  if (dom.fotosViewSubtitle) dom.fotosViewSubtitle.textContent = info.fotosSubtitulo || "";
+  if (dom.videosViewTitle) dom.videosViewTitle.textContent = info.videosTitulo || "Galeria de Vídeos";
+  if (dom.videosViewSubtitle) dom.videosViewSubtitle.textContent = info.videosSubtitulo || "";
+  if (dom.patrocinadorViewTitle) dom.patrocinadorViewTitle.textContent = info.patrocinadorTitulo || "Área do Patrocinador";
+  if (dom.patrocinadorViewSubtitle) dom.patrocinadorViewSubtitle.textContent = info.patrocinadorSubtitulo || "";
+  renderSponsorSection(info);
+  if (dom.contatoViewTitle) dom.contatoViewTitle.textContent = info.contatoTitulo || "Unidades, Horários e Contato";
+  if (dom.contatoViewSubtitle) dom.contatoViewSubtitle.textContent = info.contatoSubtitulo || "";
+
+  // WhatsApp e Redes Sociais na barra flutuante vertical
+  const waHref = buildWhatsAppLink(info.whatsappNumero, info.whatsappMensagem);
+  [dom.heroWhatsappBtn, dom.dockWhatsapp, dom.modalWhatsappBtn].forEach((el) => {
+    if (el) el.href = waHref;
+  });
+
+  bindSocialDockLink(dom.dockFacebook, info.facebookUrl, "Facebook");
+  bindSocialDockLink(dom.dockInstagram, info.instagramUrl, "Instagram");
+
+  // Conteudo da aba Dojo & Contato
+  if (dom.modalSobreTitle) dom.modalSobreTitle.textContent = info.sobreTitulo;
+  if (dom.modalSobreText) dom.modalSobreText.textContent = info.sobreTexto;
+  if (dom.modalSensei) dom.modalSensei.textContent = info.senseiResponsavel;
+  if (dom.modalCnpj) dom.modalCnpj.textContent = info.cnpj ? `CNPJ ${info.cnpj}` : "";
+  if (dom.modalFiliacao) dom.modalFiliacao.textContent = info.subtitulo || "";
+
+  if (dom.modalUnitsList && Array.isArray(info.unidades)) {
+    dom.modalUnitsList.innerHTML = info.unidades
+      .map(
+        (u) => `
+          <div class="unit-item">
+            <strong>${escapeHtml(u.nome)}</strong>
+            <span>${escapeHtml(u.professor)}</span>
+            ${u.endereco ? `<span>${escapeHtml(u.endereco)}</span>` : ""}
+          </div>
+        `
+      )
+      .join("");
+  }
+
+  if (dom.modalScheduleList && Array.isArray(info.horarios)) {
+    dom.modalScheduleList.innerHTML = info.horarios
+      .map((item) => {
+        const linhas = Array.isArray(item.linhas) ? item.linhas : [];
+        return `
+          <div class="schedule-item">
+            <span class="schedule-group">${escapeHtml(item.unidade)}</span>
+            ${linhas.map((l) => `<span class="schedule-time">${escapeHtml(l)}</span>`).join("")}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  const safeMat = sanitizeUrl(info.matriculaUrl);
+  if (dom.modalMatriculaBtn) {
+    if (safeMat) {
+      dom.modalMatriculaBtn.href = safeMat;
+      dom.modalMatriculaBtn.hidden = false;
+    } else {
+      dom.modalMatriculaBtn.hidden = true;
+    }
+  }
+
+  if (dom.modalSocialLinks) {
+    const socialPills = [];
+    const fb = sanitizeUrl(info.facebookUrl);
+    const ig = sanitizeUrl(info.instagramUrl);
+    if (fb && fb !== "https://facebook.com/") {
+      socialPills.push(`<a class="social-pill" href="${escapeHtml(fb)}" target="_blank" rel="noopener noreferrer">Facebook Oficial</a>`);
+    }
+    if (ig && ig !== "https://instagram.com/") {
+      socialPills.push(`<a class="social-pill" href="${escapeHtml(ig)}" target="_blank" rel="noopener noreferrer">Instagram Oficial</a>`);
+    }
+    dom.modalSocialLinks.innerHTML = socialPills.join("");
+  }
+}
+
+function bindSocialDockLink(anchor, url, networkName) {
+  if (!anchor) return;
+  const safe = sanitizeUrl(url);
+  anchor.href = safe || "#contato";
+  anchor.onclick = (event) => {
+    const isPlaceholder =
+      !safe || safe === "https://facebook.com/" || safe === "https://instagram.com/";
+    if (isPlaceholder) {
+      event.preventDefault();
+      showPublicToast(`Link do ${networkName} em atualização pelo Dojo.`);
+    }
+  };
+}
+
+function renderSponsorSection(info) {
+  if (!dom.sponsorSubtabsBar || !dom.sponsorSubtabPanel) return;
+
+  const subabas = Array.isArray(info.patrocinadorSubabas) ? info.patrocinadorSubabas : [];
+  if (!subabas.length) {
+    dom.sponsorSubtabsBar.replaceChildren();
+    renderEmptyState(
+      dom.sponsorSubtabPanel,
+      "Nenhuma sub-aba cadastrada",
+      "O Mestre pode adicionar sub-abas e conteúdos na Área do Patrocinador pelo painel administrativo."
+    );
+    return;
+  }
+
+  state.activeSponsorSubtabIdx = Math.min(state.activeSponsorSubtabIdx, subabas.length - 1);
+
+  dom.sponsorSubtabsBar.innerHTML = subabas
+    .map(
+      (sub, idx) => `
+        <button
+          type="button"
+          class="sponsor-subtab-btn ${idx === state.activeSponsorSubtabIdx ? "is-active" : ""}"
+          role="tab"
+          aria-selected="${idx === state.activeSponsorSubtabIdx ? "true" : "false"}"
+          data-sponsor-subtab="${idx}"
+        >
+          ${escapeHtml(sub.nome || `Sub-aba ${idx + 1}`)}
+        </button>
+      `
+    )
+    .join("");
+
+  dom.sponsorSubtabsBar.querySelectorAll("[data-sponsor-subtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.activeSponsorSubtabIdx = Number(btn.dataset.sponsorSubtab);
+      dom.sponsorSubtabsBar.querySelectorAll("[data-sponsor-subtab]").forEach((other, idx) => {
+        const active = idx === state.activeSponsorSubtabIdx;
+        other.classList.toggle("is-active", active);
+        other.setAttribute("aria-selected", String(active));
+      });
+      renderActiveSponsorSubtab(info, subabas);
+    });
+  });
+
+  renderActiveSponsorSubtab(info, subabas);
+}
+
+function renderActiveSponsorSubtab(info, subabas) {
+  const item = subabas[state.activeSponsorSubtabIdx];
+  if (!item) return;
+
+  const imgSrc = item.imagemUrl
+    ? resolveEditableImageUrl(item.imagemUrl, "", "f_auto,q_auto,w_1200")
+    : "";
+  const paragraphs = String(item.conteudo || "")
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const ctaLabel = (item.ctaTexto || "").trim();
+  const customHref = sanitizeUrl(item.ctaUrl);
+  const waHref = buildWhatsAppLink(
+    info.whatsappNumero,
+    `Oss! Gostaria de saber mais sobre: ${item.nome || "Patrocínio TKST"}.`
+  );
+  const ctaHref = customHref || waHref;
+
+  dom.sponsorSubtabPanel.innerHTML = `
+    <div class="sponsor-stage ${imgSrc ? "sponsor-stage-with-img" : ""}">
+      <div>
+        <h3 class="sponsor-stage-title">${escapeHtml(item.titulo || item.nome || "")}</h3>
+        <div class="sponsor-stage-body">
+          ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
+        </div>
+        ${
+          ctaLabel
+            ? `
+              <div class="sponsor-stage-actions">
+                <a class="btn btn-primary" href="${escapeHtml(ctaHref)}" target="_blank" rel="noopener noreferrer">
+                  ${escapeHtml(ctaLabel)}
+                </a>
+              </div>
+            `
+            : ""
+        }
+      </div>
+      ${
+        imgSrc
+          ? `
+            <div class="sponsor-stage-media">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.titulo || item.nome || "TKST Patrocinador")}" loading="lazy" decoding="async">
+            </div>
+          `
+          : ""
+      }
+    </div>
+  `;
+}
+
+// ============================================================================
+// Acesso Secreto / Reconhecimento de Sessao Admin
+// ============================================================================
+
+async function checkActiveAdminShortcut() {
+  const supabase = getSupabaseClient();
+  if (!supabase || !dom.masterShortcutBtn) return;
+
+  try {
+    const { data } = await supabase.auth.getSession();
+    if (!data?.session?.user?.email) return;
+
+    const { data: adminRow } = await supabase
+      .from("administradores")
+      .select("nivel, ativo")
+      .eq("email", data.session.user.email.toLowerCase())
+      .maybeSingle();
+
+    if (!adminRow || adminRow.ativo) {
+      dom.masterShortcutBtn.hidden = false;
+    }
+  } catch {
+    // Mantem oculto em caso de erro
+  }
+}
+
+function setupSecretAdminAccess() {
+  if (dom.brandHomeLink) {
+    dom.brandHomeLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      toggleMobileDrawer(false);
+      switchTabView("inicio");
+
+      state.logoTapCount += 1;
+      window.clearTimeout(state.logoTapTimer);
+      state.logoTapTimer = window.setTimeout(() => {
+        state.logoTapCount = 0;
+      }, 1500);
+
+      if (state.logoTapCount >= 5) {
+        state.logoTapCount = 0;
+        window.location.href = "/admin";
+      }
+    });
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "m") {
+      event.preventDefault();
+      window.location.href = "/admin";
+    }
+  });
+}
+
+// ============================================================================
+// Alternancia Direta de Abas em Tela Cheia (sem Modal)
+// ============================================================================
+
+function setupNavigation() {
+  dom.tabTriggers.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.tabTrigger;
+      toggleMobileDrawer(false);
+      switchTabView(target);
+    });
+  });
+
+  if (dom.menuToggle) {
+    dom.menuToggle.addEventListener("click", () => toggleMobileDrawer());
+  }
+
+  window.addEventListener("hashchange", () => {
+    const nextTab = window.location.hash.replace("#", "").toLowerCase() || "inicio";
+    if (VALID_TABS.has(nextTab) && nextTab !== state.activeTab) {
+      switchTabView(nextTab, { updateHash: false });
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !dom.mobileDrawer.hidden) {
+      toggleMobileDrawer(false);
+    }
+  });
+}
+
+function toggleMobileDrawer(forceOpen) {
+  if (!dom.mobileDrawer || !dom.menuToggle) return;
+  const next = typeof forceOpen === "boolean" ? forceOpen : dom.mobileDrawer.hidden;
+  dom.mobileDrawer.hidden = !next;
+  dom.menuToggle.setAttribute("aria-expanded", String(next));
+}
+
+function switchTabView(tabName, options = { updateHash: true }) {
+  if (!VALID_TABS.has(tabName) || !dom.views[tabName]) return;
+
+  state.activeTab = tabName;
+  document.body.classList.toggle("is-subview", tabName !== "inicio");
+
+  Object.entries(dom.views).forEach(([key, section]) => {
+    section.hidden = key !== tabName;
+  });
+
+  document.querySelectorAll(".nav-tab-btn, .drawer-link").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.tabTrigger === tabName);
+  });
+
+  if (options.updateHash && window.location.hash !== `#${tabName}`) {
+    history.pushState(null, "", `#${tabName}`);
+  }
+
+  window.scrollTo({ top: 0, behavior: "instant" });
+
+  if (tabName === "eventos" && !state.eventsLoaded) {
+    state.eventsLoaded = true;
+    if (isSupabaseConfigured()) {
+      loadEvents();
+    } else {
+      renderEvents(DEMO_EVENTS);
+    }
+  }
+
+  if ((tabName === "fotos" || tabName === "videos") && !state.mediaInitialized) {
+    state.mediaInitialized = true;
+    if (isSupabaseConfigured()) {
+      loadCategoriesAndInitialMedia();
+    } else {
+      renderDemoMedia();
+    }
+  }
+}
+
+// ============================================================================
+// Eventos
+// ============================================================================
+
+async function loadEvents() {
+  dom.eventsList.innerHTML = Array.from({ length: 3 })
+    .map(() => '<div class="skeleton-box skeleton-event" aria-hidden="true"></div>')
+    .join("");
+
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from("eventos")
+    .select("id, titulo, data_evento, horario, local, descricao, status, link_inscricao")
+    .order("data_evento", { ascending: true });
+
+  if (error) {
+    renderEmptyState(dom.eventsList, "Não foi possível carregar os eventos", "Verifique a conexão com o Supabase.");
+    return;
+  }
+
+  renderEvents(data || []);
+}
+
+function getStatusBadgeClass(status) {
+  if (status === "Inscrições Abertas") return "status-open";
+  if (status === "Realizado") return "status-done";
+  return "status-soon";
+}
+
+function renderEvents(events) {
+  if (!events.length) {
+    renderEmptyState(
+      dom.eventsList,
+      "Nenhum evento cadastrado no momento",
+      "Novos exames de faixa, seminários e campeonatos aparecerão aqui em breve."
+    );
+    return;
+  }
+
+  const featuredIdx = events.findIndex((ev) => ev.status !== "Realizado");
+  const targetFeatured = featuredIdx >= 0 ? featuredIdx : 0;
+
+  dom.eventsList.innerHTML = events
+    .map((ev, index) => {
+      const dateObj = formatEventDate(ev.data_evento);
+      const isFeatured = index === targetFeatured;
+      const safeLink = sanitizeUrl(ev.link_inscricao);
+      const canRegister = safeLink && ev.status !== "Realizado";
+
+      return `
+        <article class="event-card ${isFeatured ? "event-card-featured" : ""}">
+          <div class="event-date-box">
+            <span class="event-day">${escapeHtml(dateObj.day)}</span>
+            <span class="event-month-year">${escapeHtml(dateObj.month)} ${escapeHtml(dateObj.year)}</span>
+          </div>
+
+          <div class="event-body">
+            <span class="status-badge ${getStatusBadgeClass(ev.status)}">${escapeHtml(ev.status)}</span>
+            <h3 class="event-title">${escapeHtml(ev.titulo)}</h3>
+            <p class="event-desc">${escapeHtml(ev.descricao)}</p>
+            <div class="event-meta-row">
+              <span>Local: ${escapeHtml(ev.local)}</span>
+              ${ev.horario ? `<span>Horário: ${escapeHtml(ev.horario)}</span>` : ""}
+            </div>
+          </div>
+
+          <div class="event-actions">
+            ${
+              canRegister
+                ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer">Inscrever-se</a>`
+                : ""
+            }
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+// ============================================================================
+// Fotos (12 por vez + Lightbox) e Videos (6 por vez + Lite Embed)
+// ============================================================================
+
+async function loadCategoriesAndInitialMedia() {
+  const supabase = getSupabaseClient();
+  const [photoCatRes, videoCatRes] = await Promise.all([
+    supabase.from("fotos").select("categoria"),
+    supabase.from("videos").select("categoria")
+  ]);
+
+  const photoCats = mergeCategories(photoCatRes.data || []);
+  const videoCats = mergeCategories(videoCatRes.data || []);
+
+  renderFilterPills(dom.photoFilters, photoCats, state.photoCategory, (cat) => {
+    if (cat === state.photoCategory) return;
+    state.photoCategory = cat;
+    loadPhotos({ reset: true });
+  });
+
+  renderFilterPills(dom.videoFilters, videoCats, state.videoCategory, (cat) => {
+    if (cat === state.videoCategory) return;
+    state.videoCategory = cat;
+    loadVideos({ reset: true });
+  });
+
+  dom.photosLoadMoreBtn.addEventListener("click", () => loadPhotos({ reset: false }));
+  dom.videosLoadMoreBtn.addEventListener("click", () => loadVideos({ reset: false }));
+
+  await Promise.all([loadPhotos({ reset: true }), loadVideos({ reset: true })]);
+}
+
+function mergeCategories(rows) {
+  const unique = new Set(["Todos", ...DEFAULT_CATEGORIES]);
+  rows.forEach((row) => {
+    if (row.categoria && row.categoria.trim()) unique.add(row.categoria.trim());
+  });
+  return Array.from(unique);
+}
+
+function renderFilterPills(container, categories, activeCategory, onSelect) {
+  container.innerHTML = categories
+    .map(
+      (cat) => `
+        <button
+          type="button"
+          class="filter-btn ${cat === activeCategory ? "is-active" : ""}"
+          role="tab"
+          aria-selected="${cat === activeCategory ? "true" : "false"}"
+          data-category="${escapeHtml(cat)}"
+        >
+          ${escapeHtml(cat)}
+        </button>
+      `
+    )
+    .join("");
+
+  container.querySelectorAll(".filter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const selected = btn.dataset.category;
+      container.querySelectorAll(".filter-btn").forEach((other) => {
+        const match = other.dataset.category === selected;
+        other.classList.toggle("is-active", match);
+        other.setAttribute("aria-selected", String(match));
+      });
+      onSelect(selected);
+    });
+  });
+}
+
+async function loadPhotos({ reset }) {
+  if (state.loadingPhotos) return;
+  state.loadingPhotos = true;
+
+  if (reset) {
+    state.photos = [];
+    state.photoOffset = 0;
+    dom.photosLoadMoreWrap.hidden = true;
+    dom.photosGrid.innerHTML = Array.from({ length: 6 })
+      .map(() => '<div class="skeleton-box skeleton-photo" aria-hidden="true"></div>')
+      .join("");
+  } else {
+    dom.photosLoadMoreBtn.disabled = true;
+    dom.photosLoadMoreBtn.textContent = "Carregando...";
+  }
+
+  const supabase = getSupabaseClient();
+  let query = supabase
+    .from("fotos")
+    .select("id, url, legenda, categoria, created_at", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(state.photoOffset, state.photoOffset + PHOTOS_PAGE_SIZE - 1);
+
+  if (state.photoCategory !== "Todos") {
+    query = query.eq("categoria", state.photoCategory);
+  }
+
+  const { data, count, error } = await query;
+  state.loadingPhotos = false;
+  dom.photosLoadMoreBtn.disabled = false;
+  dom.photosLoadMoreBtn.textContent = "Carregar mais fotos";
+
+  if (error) {
+    if (reset) renderEmptyState(dom.photosGrid, "Erro ao carregar fotos", "Confira a configuração do Supabase.");
+    return;
+  }
+
+  const incoming = data || [];
+  state.photos = reset ? incoming : [...state.photos, ...incoming];
+  state.photoOffset += incoming.length;
+  state.hasMorePhotos = typeof count === "number" ? state.photos.length < count : incoming.length === PHOTOS_PAGE_SIZE;
+
+  renderPhotos();
+}
+
+function renderPhotos() {
+  if (!state.photos.length) {
+    dom.photosLoadMoreWrap.hidden = true;
+    renderEmptyState(dom.photosGrid, "Nenhuma foto nesta categoria", "As imagens publicadas aparecerão aqui automaticamente.");
+    return;
+  }
+
+  dom.photosGrid.innerHTML = state.photos
+    .map((foto, index) => {
+      const thumbUrl = getGalleryThumbUrl(foto.url);
+      const caption = foto.legenda || foto.categoria || "Registro do Dojo TKST";
+      return `
+        <article class="photo-card">
+          <button
+            type="button"
+            class="photo-trigger"
+            data-photo-index="${index}"
+            aria-label="Ampliar foto: ${escapeHtml(caption)}"
+          >
+            <div class="photo-thumb">
+              <img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(caption)}" loading="lazy" decoding="async">
+            </div>
+          </button>
+          <div class="photo-caption-bar">
+            <span class="photo-category-label">${escapeHtml(foto.categoria)}</span>
+            ${foto.legenda ? `<p class="photo-caption-text">${escapeHtml(foto.legenda)}</p>` : ""}
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  dom.photosGrid.querySelectorAll(".photo-trigger").forEach((btn) => {
+    btn.addEventListener("click", () => openLightbox(Number(btn.dataset.photoIndex)));
+  });
+
+  dom.photosLoadMoreWrap.hidden = !state.hasMorePhotos;
+}
+
+async function loadVideos({ reset }) {
+  if (state.loadingVideos) return;
+  state.loadingVideos = true;
+
+  if (reset) {
+    state.videos = [];
+    state.videoOffset = 0;
+    dom.videosLoadMoreWrap.hidden = true;
+    dom.videosGrid.innerHTML = Array.from({ length: 2 })
+      .map(() => '<div class="skeleton-box skeleton-video" aria-hidden="true"></div>')
+      .join("");
+  } else {
+    dom.videosLoadMoreBtn.disabled = true;
+    dom.videosLoadMoreBtn.textContent = "Carregando...";
+  }
+
+  const supabase = getSupabaseClient();
+  let query = supabase
+    .from("videos")
+    .select("id, titulo, categoria, origem, url, youtube_id, created_at", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(state.videoOffset, state.videoOffset + VIDEOS_PAGE_SIZE - 1);
+
+  if (state.videoCategory !== "Todos") {
+    query = query.eq("categoria", state.videoCategory);
+  }
+
+  const { data, count, error } = await query;
+  state.loadingVideos = false;
+  dom.videosLoadMoreBtn.disabled = false;
+  dom.videosLoadMoreBtn.textContent = "Carregar mais vídeos";
+
+  if (error) {
+    if (reset) renderEmptyState(dom.videosGrid, "Erro ao carregar vídeos", "Confira a configuração do Supabase.");
+    return;
+  }
+
+  const incoming = data || [];
+  state.videos = reset ? incoming : [...state.videos, ...incoming];
+  state.videoOffset += incoming.length;
+  state.hasMoreVideos = typeof count === "number" ? state.videos.length < count : incoming.length === VIDEOS_PAGE_SIZE;
+
+  renderVideos();
+}
+
+function renderVideos() {
+  if (!state.videos.length) {
+    dom.videosLoadMoreWrap.hidden = true;
+    renderEmptyState(dom.videosGrid, "Nenhum vídeo nesta categoria", "Os vídeos publicados pelo Dojo aparecerão aqui.");
+    return;
+  }
+
+  dom.videosGrid.innerHTML = state.videos
+    .map((video) => {
+      const isYoutube = video.origem === "youtube";
+      const ytId = isYoutube ? video.youtube_id || extractYouTubeId(video.url) : "";
+
+      if (isYoutube && ytId) {
+        const thumb = getYouTubeThumbnailUrl(ytId);
+        return `
+          <article class="video-card">
+            <div class="video-stage">
+              <button
+                type="button"
+                class="lite-yt-trigger"
+                data-yt-id="${escapeHtml(ytId)}"
+                data-yt-title="${escapeHtml(video.titulo)}"
+                aria-label="Reproduzir vídeo: ${escapeHtml(video.titulo)}"
+              >
+                <img src="${escapeHtml(thumb)}" alt="${escapeHtml(video.titulo)}" loading="lazy" decoding="async" class="video-poster-img">
+                <span class="lite-yt-play" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                  </svg>
+                </span>
+              </button>
+            </div>
+            <div class="video-meta">
+              <div class="video-meta-top">
+                <span class="video-cat">${escapeHtml(video.categoria)}</span>
+                <span class="video-source-label">YouTube</span>
+              </div>
+              <h3 class="video-title">${escapeHtml(video.titulo)}</h3>
+            </div>
+          </article>
+        `;
+      }
+
+      const videoUrl = getOptimizedVideoUrl(video.url);
+      const posterUrl = getCloudinaryVideoPoster(video.url);
+
+      return `
+        <article class="video-card">
+          <div class="video-stage">
+            <video controls preload="none" playsinline ${posterUrl ? `poster="${escapeHtml(posterUrl)}"` : ""} aria-label="${escapeHtml(video.titulo)}">
+              <source src="${escapeHtml(videoUrl)}">
+              Seu navegador não suporta reprodução de vídeo HTML5.
+            </video>
+          </div>
+          <div class="video-meta">
+            <div class="video-meta-top">
+              <span class="video-cat">${escapeHtml(video.categoria)}</span>
+              <span class="video-source-label">Dojo TKST</span>
+            </div>
+            <h3 class="video-title">${escapeHtml(video.titulo)}</h3>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  dom.videosGrid.querySelectorAll(".lite-yt-trigger").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const ytId = btn.dataset.ytId;
+      const title = btn.dataset.ytTitle || "Vídeo TKST";
+      const embedUrl = getYouTubeEmbedUrl(ytId);
+      const stage = btn.closest(".video-stage");
+      if (!stage || !embedUrl) return;
+
+      const iframe = document.createElement("iframe");
+      iframe.src = embedUrl;
+      iframe.title = title;
+      iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+      iframe.allowFullscreen = true;
+      stage.replaceChildren(iframe);
+    });
+  });
+
+  dom.videosLoadMoreWrap.hidden = !state.hasMoreVideos;
+}
+
+// ============================================================================
+// Lightbox Modal
+// ============================================================================
+
+function setupLightbox() {
+  if (!dom.lightboxModal) return;
+
+  dom.lightboxCloseBtn.addEventListener("click", closeLightbox);
+  dom.lightboxPrevBtn.addEventListener("click", () => stepLightbox(-1));
+  dom.lightboxNextBtn.addEventListener("click", () => stepLightbox(1));
+
+  dom.lightboxModal.querySelectorAll("[data-lightbox-close]").forEach((el) => {
+    el.addEventListener("click", closeLightbox);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (dom.lightboxModal.hidden) return;
+    if (event.key === "Escape") closeLightbox();
+    if (event.key === "ArrowLeft") stepLightbox(-1);
+    if (event.key === "ArrowRight") stepLightbox(1);
+  });
+
+  let touchStartX = 0;
+  dom.lightboxModal.addEventListener("touchstart", (event) => {
+    touchStartX = event.changedTouches[0]?.clientX || 0;
+  }, { passive: true });
+
+  dom.lightboxModal.addEventListener("touchend", (event) => {
+    const endX = event.changedTouches[0]?.clientX || 0;
+    const delta = endX - touchStartX;
+    if (Math.abs(delta) > 48) stepLightbox(delta > 0 ? -1 : 1);
+  }, { passive: true });
+}
+
+function openLightbox(index) {
+  if (!state.photos.length) return;
+  state.lastFocusedElement = document.activeElement;
+  state.lightboxIndex = Math.max(0, Math.min(index, state.photos.length - 1));
+  renderLightboxFrame();
+  dom.lightboxModal.hidden = false;
+  state.bg3d.setPaused(true);
+  dom.lightboxCloseBtn.focus();
+}
+
+function closeLightbox() {
+  dom.lightboxModal.hidden = true;
+  dom.lightboxImg.src = "";
+  state.bg3d.setPaused(false);
+  if (state.lastFocusedElement && typeof state.lastFocusedElement.focus === "function") {
+    state.lastFocusedElement.focus();
+  }
+}
+
+function stepLightbox(direction) {
+  if (!state.photos.length) return;
+  state.lightboxIndex = (state.lightboxIndex + direction + state.photos.length) % state.photos.length;
+  renderLightboxFrame();
+}
+
+function renderLightboxFrame() {
+  const foto = state.photos[state.lightboxIndex];
+  if (!foto) return;
+
+  dom.lightboxImg.src = getLightboxImageUrl(foto.url);
+  dom.lightboxImg.alt = foto.legenda || foto.categoria || "Foto ampliada TKST";
+  dom.lightboxCategory.textContent = foto.categoria || "Galeria TKST";
+  dom.lightboxCaption.textContent = foto.legenda || "";
+  dom.lightboxCounter.textContent = `${state.lightboxIndex + 1} / ${state.photos.length}`;
+
+  const multiple = state.photos.length > 1;
+  dom.lightboxPrevBtn.hidden = !multiple;
+  dom.lightboxNextBtn.hidden = !multiple;
+}
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+function renderEmptyState(container, title, message) {
+  container.innerHTML = `
+    <div class="empty-state">
+      <h3>${escapeHtml(title)}</h3>
+      <p>${escapeHtml(message)}</p>
+    </div>
+  `;
+}
+
+function renderDemoMedia() {
+  state.photos = DEMO_PHOTOS;
+  renderFilterPills(dom.photoFilters, ["Todos", ...DEFAULT_CATEGORIES], "Todos", (cat) => {
+    state.photoCategory = cat;
+    state.photos = cat === "Todos" ? DEMO_PHOTOS : DEMO_PHOTOS.filter((p) => p.categoria === cat);
+    renderPhotos();
+  });
+  renderPhotos();
+
+  renderFilterPills(dom.videoFilters, ["Todos", ...DEFAULT_CATEGORIES], "Todos", () => {});
+  renderEmptyState(
+    dom.videosGrid,
+    "Galeria pronta para receber vídeos",
+    "Após configurar o Supabase, publique vídeos pelo login do Mestre ou cole links do YouTube."
+  );
+}
+
+function showPublicToast(message) {
+  if (!dom.publicToastContainer) return;
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = message;
+  dom.publicToastContainer.appendChild(el);
+  window.setTimeout(() => el.remove(), 3500);
+}

@@ -1,0 +1,1509 @@
+/**
+ * Controlador da Area do Mestre (/admin).
+ * - Autenticacao obrigatoria via Supabase Auth
+ * - Reconhecimento de perfil (Mestre Principal vs Auxiliar) via tabela `administradores`
+ * - Bootstrap seguro do primeiro usuario como Mestre Principal
+ * - Abas: Eventos, Fotos, Videos + Personalizar Site (CMS completo) + Acessos (Equipe)
+ */
+
+import { CONFIG } from "../../config.js";
+import {
+  getSupabaseClient,
+  isCloudinaryConfigured,
+  isSupabaseConfigured
+} from "./supabase-client.js";
+import { getDefaultSiteContent, loadSiteContent } from "./site-content.js";
+import {
+  escapeHtml,
+  extractYouTubeId,
+  formatEventDate,
+  getCloudinaryVideoPoster,
+  getGalleryThumbUrl,
+  getYouTubeThumbnailUrl,
+  sanitizeUrl
+} from "./media-utils.js";
+
+const state = {
+  role: "auxiliar",
+  currentEmail: "",
+  events: [],
+  photos: [],
+  videos: [],
+  team: [],
+  cmsContent: null,
+  photoFiles: [],
+  videoSource: "cloudinary",
+  confirmCallback: null
+};
+
+const dom = {
+  loginView: document.getElementById("main"),
+  adminWorkspace: document.getElementById("adminWorkspace"),
+  configWarningLogin: document.getElementById("configWarningLogin"),
+  cloudinaryWarning: document.getElementById("cloudinaryWarning"),
+  loginForm: document.getElementById("loginForm"),
+  loginEmail: document.getElementById("loginEmail"),
+  loginPassword: document.getElementById("loginPassword"),
+  loginError: document.getElementById("loginError"),
+  loginSubmitBtn: document.getElementById("loginSubmitBtn"),
+
+  adminUserMeta: document.getElementById("adminUserMeta"),
+  logoutBtn: document.getElementById("logoutBtn"),
+  tabs: document.querySelectorAll(".admin-tab"),
+  panels: document.querySelectorAll(".tab-panel"),
+  masterOnlyEls: document.querySelectorAll("[data-master-only]"),
+
+  eventForm: document.getElementById("eventForm"),
+  eventFormTitle: document.getElementById("eventFormTitle"),
+  eventId: document.getElementById("eventId"),
+  eventTitle: document.getElementById("eventTitle"),
+  eventDate: document.getElementById("eventDate"),
+  eventTime: document.getElementById("eventTime"),
+  eventLocation: document.getElementById("eventLocation"),
+  eventStatus: document.getElementById("eventStatus"),
+  eventLink: document.getElementById("eventLink"),
+  eventDescription: document.getElementById("eventDescription"),
+  eventCancelEditBtn: document.getElementById("eventCancelEditBtn"),
+  eventSubmitBtn: document.getElementById("eventSubmitBtn"),
+  eventsCount: document.getElementById("eventsCount"),
+  adminEventsList: document.getElementById("adminEventsList"),
+
+  photoUploadForm: document.getElementById("photoUploadForm"),
+  photoDropzone: document.getElementById("photoDropzone"),
+  photoFilesInput: document.getElementById("photoFilesInput"),
+  photoQueueWrap: document.getElementById("photoQueueWrap"),
+  photoQueueSummary: document.getElementById("photoQueueSummary"),
+  photoQueueThumbs: document.getElementById("photoQueueThumbs"),
+  clearPhotoQueueBtn: document.getElementById("clearPhotoQueueBtn"),
+  photoCategorySelect: document.getElementById("photoCategorySelect"),
+  photoCustomCatWrap: document.getElementById("photoCustomCatWrap"),
+  photoCustomCategory: document.getElementById("photoCustomCategory"),
+  photoCaption: document.getElementById("photoCaption"),
+  photoProgressWrap: document.getElementById("photoProgressWrap"),
+  photoProgressText: document.getElementById("photoProgressText"),
+  photoProgressPct: document.getElementById("photoProgressPct"),
+  photoProgressBar: document.getElementById("photoProgressBar"),
+  photoSubmitBtn: document.getElementById("photoSubmitBtn"),
+  photosCount: document.getElementById("photosCount"),
+  adminPhotosList: document.getElementById("adminPhotosList"),
+
+  sourceBtns: document.querySelectorAll(".source-btn"),
+  videoUploadForm: document.getElementById("videoUploadForm"),
+  videoTitle: document.getElementById("videoTitle"),
+  videoCategorySelect: document.getElementById("videoCategorySelect"),
+  videoCustomCatWrap: document.getElementById("videoCustomCatWrap"),
+  videoCustomCategory: document.getElementById("videoCustomCategory"),
+  videoCloudinaryBlock: document.getElementById("videoCloudinaryBlock"),
+  videoDropzone: document.getElementById("videoDropzone"),
+  videoFileInput: document.getElementById("videoFileInput"),
+  videoFileName: document.getElementById("videoFileName"),
+  videoYoutubeBlock: document.getElementById("videoYoutubeBlock"),
+  videoYoutubeUrl: document.getElementById("videoYoutubeUrl"),
+  youtubePreview: document.getElementById("youtubePreview"),
+  youtubePreviewImg: document.getElementById("youtubePreviewImg"),
+  videoProgressWrap: document.getElementById("videoProgressWrap"),
+  videoProgressText: document.getElementById("videoProgressText"),
+  videoProgressPct: document.getElementById("videoProgressPct"),
+  videoProgressBar: document.getElementById("videoProgressBar"),
+  videoSubmitBtn: document.getElementById("videoSubmitBtn"),
+  videosCount: document.getElementById("videosCount"),
+  adminVideosList: document.getElementById("adminVideosList"),
+
+  cmsForm: document.getElementById("cmsForm"),
+  cmsLogoPreview: document.getElementById("cmsLogoPreview"),
+  cmsLogoUrl: document.getElementById("cmsLogoUrl"),
+  cmsLogoFile: document.getElementById("cmsLogoFile"),
+  cmsLogoResetBtn: document.getElementById("cmsLogoResetBtn"),
+  cmsHeroPreview: document.getElementById("cmsHeroPreview"),
+  cmsHeroImgUrl: document.getElementById("cmsHeroImgUrl"),
+  cmsHeroFile: document.getElementById("cmsHeroFile"),
+  cmsHeroResetBtn: document.getElementById("cmsHeroResetBtn"),
+  cmsUploadProgress: document.getElementById("cmsUploadProgress"),
+  cmsUploadText: document.getElementById("cmsUploadText"),
+  cmsUploadPct: document.getElementById("cmsUploadPct"),
+  cmsUploadBar: document.getElementById("cmsUploadBar"),
+
+  cmsNomeCompleto: document.getElementById("cmsNomeCompleto"),
+  cmsNomeCurto: document.getElementById("cmsNomeCurto"),
+  cmsSubtitulo: document.getElementById("cmsSubtitulo"),
+  cmsCnpj: document.getElementById("cmsCnpj"),
+  cmsSensei: document.getElementById("cmsSensei"),
+  cmsHeroEyebrow: document.getElementById("cmsHeroEyebrow"),
+  cmsHeroTitulo: document.getElementById("cmsHeroTitulo"),
+  cmsFraseKarate: document.getElementById("cmsFraseKarate"),
+  cmsHeroCtaTexto: document.getElementById("cmsHeroCtaTexto"),
+  cmsSobreTitulo: document.getElementById("cmsSobreTitulo"),
+  cmsSobreTexto: document.getElementById("cmsSobreTexto"),
+  cmsEventosTitulo: document.getElementById("cmsEventosTitulo"),
+  cmsEventosSubtitulo: document.getElementById("cmsEventosSubtitulo"),
+  cmsFotosTitulo: document.getElementById("cmsFotosTitulo"),
+  cmsFotosSubtitulo: document.getElementById("cmsFotosSubtitulo"),
+  cmsVideosTitulo: document.getElementById("cmsVideosTitulo"),
+  cmsVideosSubtitulo: document.getElementById("cmsVideosSubtitulo"),
+  cmsContatoTitulo: document.getElementById("cmsContatoTitulo"),
+  cmsContatoSubtitulo: document.getElementById("cmsContatoSubtitulo"),
+  cmsPatrocinadorTitulo: document.getElementById("cmsPatrocinadorTitulo"),
+  cmsPatrocinadorSubtitulo: document.getElementById("cmsPatrocinadorSubtitulo"),
+  cmsWhatsappNumero: document.getElementById("cmsWhatsappNumero"),
+  cmsMatriculaUrl: document.getElementById("cmsMatriculaUrl"),
+  cmsWhatsappMensagem: document.getElementById("cmsWhatsappMensagem"),
+  cmsFacebookUrl: document.getElementById("cmsFacebookUrl"),
+  cmsInstagramUrl: document.getElementById("cmsInstagramUrl"),
+  cmsSponsorUploadProgress: document.getElementById("cmsSponsorUploadProgress"),
+  cmsSponsorUploadText: document.getElementById("cmsSponsorUploadText"),
+  cmsSponsorUploadPct: document.getElementById("cmsSponsorUploadPct"),
+  cmsSponsorUploadBar: document.getElementById("cmsSponsorUploadBar"),
+  cmsSponsorTabsEditor: document.getElementById("cmsSponsorTabsEditor"),
+  addSponsorSubtabBtn: document.getElementById("addSponsorSubtabBtn"),
+  cmsUnitsEditor: document.getElementById("cmsUnitsEditor"),
+  cmsSchedulesEditor: document.getElementById("cmsSchedulesEditor"),
+  addUnitBtn: document.getElementById("addUnitBtn"),
+  addScheduleBtn: document.getElementById("addScheduleBtn"),
+  cmsSaveBtn: document.getElementById("cmsSaveBtn"),
+  cmsSubmitBtns: document.querySelectorAll("[data-cms-submit]"),
+
+  accessForm: document.getElementById("accessForm"),
+  accessName: document.getElementById("accessName"),
+  accessEmail: document.getElementById("accessEmail"),
+  accessLevel: document.getElementById("accessLevel"),
+  accessSubmitBtn: document.getElementById("accessSubmitBtn"),
+  accessCount: document.getElementById("accessCount"),
+  adminAccessList: document.getElementById("adminAccessList"),
+
+  confirmModal: document.getElementById("confirmModal"),
+  confirmMessage: document.getElementById("confirmMessage"),
+  confirmCancelBtn: document.getElementById("confirmCancelBtn"),
+  confirmOkBtn: document.getElementById("confirmOkBtn"),
+  confirmBackdrop: document.getElementById("confirmBackdrop"),
+  toastContainer: document.getElementById("toastContainer")
+};
+
+// ============================================================================
+// Inicializacao e Controle de Sessao / Permissoes
+// ============================================================================
+
+document.addEventListener("DOMContentLoaded", async () => {
+  setupTabs();
+  setupConfirmModal();
+  setupEventHandlers();
+  setupPhotoHandlers();
+  setupVideoHandlers();
+  setupCmsHandlers();
+  setupAccessHandlers();
+
+  if (!isSupabaseConfigured()) {
+    dom.configWarningLogin.hidden = false;
+    dom.loginSubmitBtn.disabled = true;
+    return;
+  }
+
+  const supabase = getSupabaseClient();
+  setupAuthHandlers(supabase);
+
+  const { data } = await supabase.auth.getSession();
+  await applySessionState(data?.session || null);
+
+  supabase.auth.onAuthStateChange(async (_event, session) => {
+    await applySessionState(session);
+  });
+});
+
+function setupAuthHandlers(supabase) {
+  dom.loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    dom.loginError.hidden = true;
+    dom.loginSubmitBtn.disabled = true;
+    dom.loginSubmitBtn.textContent = "Autenticando...";
+
+    const email = dom.loginEmail.value.trim().toLowerCase();
+    const password = dom.loginPassword.value;
+
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+
+    dom.loginSubmitBtn.disabled = false;
+    dom.loginSubmitBtn.textContent = "Entrar no Painel";
+
+    if (error) {
+      dom.loginError.textContent = "E-mail ou senha inválidos no Supabase Auth.";
+      dom.loginError.hidden = false;
+      return;
+    }
+
+    dom.loginForm.reset();
+  });
+
+  dom.logoutBtn.addEventListener("click", async () => {
+    await supabase.auth.signOut();
+    showToast("Você saiu da Área do Mestre.", "success");
+  });
+}
+
+async function applySessionState(session) {
+  if (!session?.user) {
+    dom.loginView.hidden = false;
+    dom.adminWorkspace.hidden = true;
+    state.events = [];
+    state.photos = [];
+    state.videos = [];
+    state.team = [];
+    return;
+  }
+
+  const supabase = getSupabaseClient();
+  const userEmail = (session.user.email || "").trim().toLowerCase();
+  state.currentEmail = userEmail;
+
+  // Verifica quem e a pessoa na tabela `administradores` (com bootstrap automatico no 1o acesso)
+  const accessResult = await resolveAdminPermission(supabase, userEmail);
+  if (!accessResult.allowed) {
+    await supabase.auth.signOut();
+    dom.loginView.hidden = false;
+    dom.adminWorkspace.hidden = true;
+    dom.loginError.textContent = accessResult.reason || "Esta conta não possui autorização ativa no Dojo.";
+    dom.loginError.hidden = false;
+    return;
+  }
+
+  state.role = accessResult.nivel;
+  const isMaster = state.role === "master";
+
+  dom.loginView.hidden = true;
+  dom.adminWorkspace.hidden = false;
+  dom.adminUserMeta.textContent = `${isMaster ? "Mestre Principal" : "Auxiliar"} | ${userEmail}`;
+  dom.cloudinaryWarning.hidden = isCloudinaryConfigured();
+
+  dom.masterOnlyEls.forEach((el) => {
+    el.hidden = !isMaster;
+  });
+
+  // Se auxiliar estava em aba exclusiva de master, volta para Eventos
+  if (!isMaster) {
+    activateTab("eventos");
+  }
+
+  await Promise.all([loadAdminEvents(), loadAdminPhotos(), loadAdminVideos()]);
+
+  if (isMaster) {
+    await Promise.all([loadCmsTab(), loadAccessTeam()]);
+  }
+}
+
+async function resolveAdminPermission(supabase, userEmail) {
+  const { data: list, error } = await supabase
+    .from("administradores")
+    .select("*")
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    return {
+      allowed: false,
+      reason: "Execute o arquivo setup_supabase.sql atualizado no Supabase antes de continuar."
+    };
+  }
+
+  // Primeiro acesso: promove automaticamente o dono do projeto a Mestre Principal
+  if (!list || list.length === 0) {
+    const { error: bootErr } = await supabase.from("administradores").insert([
+      {
+        email: userEmail,
+        nome: "Mestre Principal",
+        nivel: "master",
+        ativo: true
+      }
+    ]);
+    if (bootErr) {
+      return { allowed: false, reason: bootErr.message };
+    }
+    return { allowed: true, nivel: "master" };
+  }
+
+  const match = list.find((row) => (row.email || "").toLowerCase() === userEmail);
+  if (!match) {
+    return { allowed: false, reason: "E-mail não cadastrado na equipe do Dojo." };
+  }
+  if (!match.ativo) {
+    return { allowed: false, reason: "Seu acesso administrativo está pausado pelo Mestre." };
+  }
+  return { allowed: true, nivel: match.nivel === "master" ? "master" : "auxiliar" };
+}
+
+function setupTabs() {
+  dom.tabs.forEach((tab) => {
+    tab.addEventListener("click", () => activateTab(tab.dataset.tab));
+  });
+}
+
+function activateTab(target) {
+  dom.tabs.forEach((t) => {
+    const active = t.dataset.tab === target;
+    t.classList.toggle("is-active", active);
+    t.setAttribute("aria-selected", String(active));
+  });
+  dom.panels.forEach((panel) => {
+    panel.hidden = panel.id !== `tab-${target}`;
+  });
+}
+
+// ============================================================================
+// Aba 1: Gerenciar Eventos
+// ============================================================================
+
+function setupEventHandlers() {
+  dom.eventCancelEditBtn.addEventListener("click", resetEventForm);
+
+  dom.eventForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    const id = dom.eventId.value.trim();
+    const linkRaw = dom.eventLink.value.trim();
+    const safeLink = linkRaw ? sanitizeUrl(linkRaw) : "";
+    if (linkRaw && !safeLink) {
+      showToast("Informe uma URL válida para inscrição (https://...).", "error");
+      return;
+    }
+
+    const payload = {
+      titulo: dom.eventTitle.value.trim(),
+      data_evento: dom.eventDate.value,
+      horario: dom.eventTime.value.trim(),
+      local: dom.eventLocation.value.trim(),
+      status: dom.eventStatus.value,
+      link_inscricao: safeLink,
+      descricao: dom.eventDescription.value.trim()
+    };
+
+    dom.eventSubmitBtn.disabled = true;
+    dom.eventSubmitBtn.textContent = "Salvando...";
+
+    const operation = id
+      ? supabase.from("eventos").update(payload).eq("id", id)
+      : supabase.from("eventos").insert([payload]);
+
+    const { error } = await operation;
+    dom.eventSubmitBtn.disabled = false;
+    dom.eventSubmitBtn.textContent = "Salvar Evento";
+
+    if (error) {
+      showToast(`Erro ao salvar evento: ${error.message}`, "error");
+      return;
+    }
+
+    showToast(id ? "Evento atualizado." : "Evento criado com sucesso.", "success");
+    resetEventForm();
+    loadAdminEvents();
+  });
+}
+
+function resetEventForm() {
+  dom.eventForm.reset();
+  dom.eventId.value = "";
+  dom.eventFormTitle.textContent = "Novo Evento";
+  dom.eventCancelEditBtn.hidden = true;
+}
+
+async function loadAdminEvents() {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.from("eventos").select("*").order("data_evento", { ascending: true });
+
+  if (error) {
+    showToast("Erro ao listar eventos.", "error");
+    return;
+  }
+
+  state.events = data || [];
+  dom.eventsCount.textContent = String(state.events.length);
+
+  if (!state.events.length) {
+    dom.adminEventsList.innerHTML = '<div class="admin-empty">Nenhum evento cadastrado ainda.</div>';
+    return;
+  }
+
+  dom.adminEventsList.innerHTML = state.events
+    .map((ev) => {
+      const dateInfo = formatEventDate(ev.data_evento);
+      return `
+        <article class="admin-item admin-item-row">
+          <div class="admin-item-info">
+            <h3 class="admin-item-title">${escapeHtml(ev.titulo)}</h3>
+            <p class="admin-item-sub">
+              ${escapeHtml(dateInfo.full)}${ev.horario ? ` às ${escapeHtml(ev.horario)}` : ""} | ${escapeHtml(ev.local)} | <strong>${escapeHtml(ev.status)}</strong>
+            </p>
+          </div>
+          <div class="admin-item-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-edit-event="${escapeHtml(ev.id)}">Editar</button>
+            <button type="button" class="btn btn-danger btn-sm" data-delete-event="${escapeHtml(ev.id)}">Excluir</button>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  dom.adminEventsList.querySelectorAll("[data-edit-event]").forEach((btn) => {
+    btn.addEventListener("click", () => startEditEvent(btn.dataset.editEvent));
+  });
+
+  dom.adminEventsList.querySelectorAll("[data-delete-event]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.deleteEvent;
+      requestConfirm("Deseja realmente excluir este evento?", () => deleteEvent(id));
+    });
+  });
+}
+
+function startEditEvent(id) {
+  const ev = state.events.find((item) => item.id === id);
+  if (!ev) return;
+
+  dom.eventId.value = ev.id;
+  dom.eventTitle.value = ev.titulo;
+  dom.eventDate.value = ev.data_evento;
+  dom.eventTime.value = ev.horario || "";
+  dom.eventLocation.value = ev.local;
+  dom.eventStatus.value = ev.status;
+  dom.eventLink.value = ev.link_inscricao || "";
+  dom.eventDescription.value = ev.descricao || "";
+
+  dom.eventFormTitle.textContent = "Editando Evento";
+  dom.eventCancelEditBtn.hidden = false;
+  dom.eventTitle.focus();
+}
+
+async function deleteEvent(id) {
+  const supabase = getSupabaseClient();
+  const { error } = await supabase.from("eventos").delete().eq("id", id);
+  if (error) {
+    showToast("Não foi possível excluir o evento.", "error");
+    return;
+  }
+  showToast("Evento removido.", "success");
+  if (dom.eventId.value === id) resetEventForm();
+  loadAdminEvents();
+}
+
+// ============================================================================
+// Aba 2: Subir Fotos
+// ============================================================================
+
+function setupPhotoHandlers() {
+  bindDropzone(dom.photoDropzone, dom.photoFilesInput, (files) => addPhotosToQueue(files));
+  dom.clearPhotoQueueBtn.addEventListener("click", clearPhotoQueue);
+  dom.photoCategorySelect.addEventListener("change", () => {
+    dom.photoCustomCatWrap.hidden = dom.photoCategorySelect.value !== "__custom__";
+  });
+
+  dom.photoUploadForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!isCloudinaryConfigured()) {
+      showToast("Preencha CLOUDINARY_CLOUD_NAME e CLOUDINARY_UPLOAD_PRESET no config.js.", "error");
+      return;
+    }
+    if (!state.photoFiles.length) {
+      showToast("Selecione ao menos uma imagem.", "error");
+      return;
+    }
+
+    const category = resolveCategory(dom.photoCategorySelect, dom.photoCustomCategory);
+    if (!category) {
+      showToast("Informe o nome da categoria.", "error");
+      return;
+    }
+
+    const caption = dom.photoCaption.value.trim();
+    const supabase = getSupabaseClient();
+    dom.photoSubmitBtn.disabled = true;
+    dom.photoProgressWrap.hidden = false;
+
+    let successCount = 0;
+    const total = state.photoFiles.length;
+
+    for (let i = 0; i < total; i += 1) {
+      const file = state.photoFiles[i];
+      try {
+        const result = await uploadToCloudinary(file, "image", (pct) => {
+          const overall = Math.round(((i + pct / 100) / total) * 100);
+          dom.photoProgressText.textContent = `Enviando foto ${i + 1} de ${total}...`;
+          dom.photoProgressPct.textContent = `${overall}%`;
+          dom.photoProgressBar.style.width = `${overall}%`;
+        });
+
+        const { error: dbError } = await supabase.from("fotos").insert([
+          {
+            url: result.secure_url,
+            public_id: result.public_id || "",
+            legenda: caption,
+            categoria: category,
+            largura: result.width || null,
+            altura: result.height || null
+          }
+        ]);
+        if (dbError) throw dbError;
+        successCount += 1;
+      } catch (err) {
+        showToast(`Falha em "${file.name}": ${err.message}`, "error");
+      }
+    }
+
+    dom.photoSubmitBtn.disabled = false;
+    dom.photoProgressWrap.hidden = true;
+    dom.photoProgressBar.style.width = "0%";
+
+    if (successCount > 0) {
+      showToast(`${successCount} foto(s) publicada(s) na galeria.`, "success");
+      clearPhotoQueue();
+      dom.photoCaption.value = "";
+      loadAdminPhotos();
+    }
+  });
+}
+
+function addPhotosToQueue(fileList) {
+  const validImages = Array.from(fileList).filter((file) => file.type.startsWith("image/"));
+  if (!validImages.length) {
+    showToast("Selecione apenas arquivos de imagem.", "error");
+    return;
+  }
+  state.photoFiles = [...state.photoFiles, ...validImages];
+  renderPhotoQueue();
+}
+
+function renderPhotoQueue() {
+  dom.photoQueueThumbs.replaceChildren();
+  if (!state.photoFiles.length) {
+    dom.photoQueueWrap.hidden = true;
+    return;
+  }
+
+  dom.photoQueueWrap.hidden = false;
+  dom.photoQueueSummary.textContent = `${state.photoFiles.length} imagem(ns) pronta(s) para envio`;
+
+  state.photoFiles.forEach((file) => {
+    const objectUrl = URL.createObjectURL(file);
+    const wrap = document.createElement("div");
+    wrap.className = "queue-thumb-item";
+    const img = document.createElement("img");
+    img.src = objectUrl;
+    img.alt = file.name;
+    img.onload = () => URL.revokeObjectURL(objectUrl);
+    wrap.appendChild(img);
+    dom.photoQueueThumbs.appendChild(wrap);
+  });
+}
+
+function clearPhotoQueue() {
+  state.photoFiles = [];
+  dom.photoFilesInput.value = "";
+  renderPhotoQueue();
+}
+
+async function loadAdminPhotos() {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.from("fotos").select("*").order("created_at", { ascending: false }).limit(60);
+
+  if (error) {
+    showToast("Erro ao listar fotos.", "error");
+    return;
+  }
+
+  state.photos = data || [];
+  dom.photosCount.textContent = String(state.photos.length);
+
+  if (!state.photos.length) {
+    dom.adminPhotosList.innerHTML = '<div class="admin-empty" style="grid-column:1/-1">Nenhuma foto publicada ainda.</div>';
+    return;
+  }
+
+  dom.adminPhotosList.innerHTML = state.photos
+    .map((foto) => {
+      const thumb = getGalleryThumbUrl(foto.url);
+      return `
+        <article class="admin-photo-card">
+          <img src="${escapeHtml(thumb)}" alt="${escapeHtml(foto.legenda || foto.categoria)}" loading="lazy">
+          <div class="admin-photo-body">
+            <div class="admin-photo-meta">
+              <strong>${escapeHtml(foto.categoria)}</strong>
+              <span>${escapeHtml(foto.legenda || "Sem legenda")}</span>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm btn-full" data-delete-photo="${escapeHtml(foto.id)}">
+              Excluir
+            </button>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  dom.adminPhotosList.querySelectorAll("[data-delete-photo]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.deletePhoto;
+      requestConfirm("Remover esta foto da galeria pública?", () => deletePhoto(id));
+    });
+  });
+}
+
+async function deletePhoto(id) {
+  const supabase = getSupabaseClient();
+  const { error } = await supabase.from("fotos").delete().eq("id", id);
+  if (error) {
+    showToast("Não foi possível excluir a foto.", "error");
+    return;
+  }
+  showToast("Foto removida da galeria.", "success");
+  loadAdminPhotos();
+}
+
+// ============================================================================
+// Aba 3: Subir Videos
+// ============================================================================
+
+function setupVideoHandlers() {
+  dom.sourceBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const source = btn.dataset.videoSource;
+      state.videoSource = source;
+      dom.sourceBtns.forEach((other) => other.classList.toggle("is-active", other === btn));
+      dom.videoCloudinaryBlock.hidden = source !== "cloudinary";
+      dom.videoYoutubeBlock.hidden = source !== "youtube";
+    });
+  });
+
+  dom.videoCategorySelect.addEventListener("change", () => {
+    dom.videoCustomCatWrap.hidden = dom.videoCategorySelect.value !== "__custom__";
+  });
+
+  bindDropzone(dom.videoDropzone, dom.videoFileInput, (files) => {
+    const file = files[0];
+    if (!file) return;
+    if (!file.type.startsWith("video/")) {
+      showToast("Selecione um arquivo de vídeo válido.", "error");
+      dom.videoFileInput.value = "";
+      return;
+    }
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+    dom.videoFileName.textContent = `${file.name} (${sizeMb} MB)`;
+  });
+
+  dom.videoYoutubeUrl.addEventListener("input", () => {
+    const ytId = extractYouTubeId(dom.videoYoutubeUrl.value);
+    if (ytId) {
+      dom.youtubePreviewImg.src = getYouTubeThumbnailUrl(ytId);
+      dom.youtubePreview.hidden = false;
+    } else {
+      dom.youtubePreview.hidden = true;
+      dom.youtubePreviewImg.src = "";
+    }
+  });
+
+  dom.videoUploadForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    const title = dom.videoTitle.value.trim();
+    const category = resolveCategory(dom.videoCategorySelect, dom.videoCustomCategory);
+    if (!title || !category) {
+      showToast("Preencha título e categoria do vídeo.", "error");
+      return;
+    }
+
+    if (state.videoSource === "youtube") {
+      await handleYoutubePublish(supabase, title, category);
+    } else {
+      await handleCloudinaryVideoPublish(supabase, title, category);
+    }
+  });
+}
+
+async function handleYoutubePublish(supabase, title, category) {
+  const ytId = extractYouTubeId(dom.videoYoutubeUrl.value.trim());
+  if (!ytId) {
+    showToast("Link do YouTube inválido.", "error");
+    return;
+  }
+
+  dom.videoSubmitBtn.disabled = true;
+  dom.videoSubmitBtn.textContent = "Publicando...";
+
+  const { error } = await supabase.from("videos").insert([
+    {
+      titulo: title,
+      categoria: category,
+      origem: "youtube",
+      url: `https://www.youtube.com/watch?v=${ytId}`,
+      youtube_id: ytId
+    }
+  ]);
+
+  dom.videoSubmitBtn.disabled = false;
+  dom.videoSubmitBtn.textContent = "Publicar Vídeo";
+
+  if (error) {
+    showToast(`Erro ao cadastrar vídeo: ${error.message}`, "error");
+    return;
+  }
+
+  showToast("Vídeo do YouTube publicado.", "success");
+  dom.videoUploadForm.reset();
+  dom.youtubePreview.hidden = true;
+  loadAdminVideos();
+}
+
+async function handleCloudinaryVideoPublish(supabase, title, category) {
+  if (!isCloudinaryConfigured()) {
+    showToast("Preencha CLOUDINARY_CLOUD_NAME e CLOUDINARY_UPLOAD_PRESET no config.js.", "error");
+    return;
+  }
+
+  const file = dom.videoFileInput.files?.[0];
+  if (!file) {
+    showToast("Selecione um arquivo de vídeo para enviar.", "error");
+    return;
+  }
+
+  dom.videoSubmitBtn.disabled = true;
+  dom.videoProgressWrap.hidden = false;
+  const totalMb = (file.size / (1024 * 1024)).toFixed(1);
+
+  try {
+    const result = await uploadToCloudinary(file, "video", (pct, loaded) => {
+      const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+      dom.videoProgressText.textContent = `Enviando vídeo (${loadedMb} MB de ${totalMb} MB)...`;
+      dom.videoProgressPct.textContent = `${pct}%`;
+      dom.videoProgressBar.style.width = `${pct}%`;
+    });
+
+    const { error } = await supabase.from("videos").insert([
+      {
+        titulo: title,
+        categoria: category,
+        origem: "cloudinary",
+        url: result.secure_url,
+        public_id: result.public_id || ""
+      }
+    ]);
+    if (error) throw error;
+
+    showToast("Vídeo enviado e publicado.", "success");
+    dom.videoUploadForm.reset();
+    dom.videoFileName.textContent = "Arraste o vídeo aqui ou toque para escolher";
+    loadAdminVideos();
+  } catch (err) {
+    showToast(`Falha no upload do vídeo: ${err.message}`, "error");
+  } finally {
+    dom.videoSubmitBtn.disabled = false;
+    dom.videoProgressWrap.hidden = true;
+    dom.videoProgressBar.style.width = "0%";
+  }
+}
+
+async function loadAdminVideos() {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.from("videos").select("*").order("created_at", { ascending: false }).limit(50);
+
+  if (error) {
+    showToast("Erro ao listar vídeos.", "error");
+    return;
+  }
+
+  state.videos = data || [];
+  dom.videosCount.textContent = String(state.videos.length);
+
+  if (!state.videos.length) {
+    dom.adminVideosList.innerHTML = '<div class="admin-empty">Nenhum vídeo cadastrado ainda.</div>';
+    return;
+  }
+
+  dom.adminVideosList.innerHTML = state.videos
+    .map((video) => {
+      const isYoutube = video.origem === "youtube";
+      const thumb = isYoutube
+        ? getYouTubeThumbnailUrl(video.youtube_id || extractYouTubeId(video.url))
+        : getCloudinaryVideoPoster(video.url);
+
+      return `
+        <article class="admin-item admin-video-item">
+          <div class="admin-video-thumb">
+            ${thumb ? `<img src="${escapeHtml(thumb)}" alt="${escapeHtml(video.titulo)}" loading="lazy">` : ""}
+          </div>
+          <div class="admin-item-info">
+            <h3 class="admin-item-title">${escapeHtml(video.titulo)}</h3>
+            <p class="admin-item-sub">${escapeHtml(video.categoria)} | ${isYoutube ? "YouTube Lite" : "Cloudinary"}</p>
+            <div class="admin-item-actions" style="margin-top: 8px;">
+              <button type="button" class="btn btn-danger btn-sm" data-delete-video="${escapeHtml(video.id)}">
+                Excluir
+              </button>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  dom.adminVideosList.querySelectorAll("[data-delete-video]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.deleteVideo;
+      requestConfirm("Remover este vídeo da galeria pública?", () => deleteVideo(id));
+    });
+  });
+}
+
+async function deleteVideo(id) {
+  const supabase = getSupabaseClient();
+  const { error } = await supabase.from("videos").delete().eq("id", id);
+  if (error) {
+    showToast("Não foi possível excluir o vídeo.", "error");
+    return;
+  }
+  showToast("Vídeo removido.", "success");
+  loadAdminVideos();
+}
+
+// ============================================================================
+// Aba 4: Personalizar Site (CMS Completo)
+// ============================================================================
+
+async function loadCmsTab() {
+  state.cmsContent = await loadSiteContent();
+  populateCmsForm(state.cmsContent);
+}
+
+function populateCmsForm(info) {
+  dom.cmsLogoUrl.value = info.logoUrl || "./assets/images/logo-tkst.png";
+  dom.cmsLogoPreview.src = sanitizeUrl(dom.cmsLogoUrl.value, "./assets/images/logo-tkst.png");
+
+  dom.cmsHeroImgUrl.value = info.heroImagemUrl || "./assets/images/hero-dojo.jpg";
+  dom.cmsHeroPreview.src = sanitizeUrl(dom.cmsHeroImgUrl.value, "./assets/images/hero-dojo.jpg");
+
+  dom.cmsNomeCompleto.value = info.nomeCompleto || "";
+  dom.cmsNomeCurto.value = info.nomeCurto || "";
+  dom.cmsSubtitulo.value = info.subtitulo || "";
+  dom.cmsCnpj.value = info.cnpj || "";
+  dom.cmsSensei.value = info.senseiResponsavel || "";
+  dom.cmsHeroEyebrow.value = info.heroEyebrow || "";
+  dom.cmsHeroTitulo.value = info.heroTitulo || "";
+  dom.cmsFraseKarate.value = info.fraseKarate || "";
+  dom.cmsHeroCtaTexto.value = info.heroCtaTexto || "";
+  dom.cmsSobreTitulo.value = info.sobreTitulo || "";
+  dom.cmsSobreTexto.value = info.sobreTexto || "";
+  dom.cmsEventosTitulo.value = info.eventosTitulo || "";
+  dom.cmsEventosSubtitulo.value = info.eventosSubtitulo || "";
+  dom.cmsFotosTitulo.value = info.fotosTitulo || "";
+  dom.cmsFotosSubtitulo.value = info.fotosSubtitulo || "";
+  dom.cmsVideosTitulo.value = info.videosTitulo || "";
+  dom.cmsVideosSubtitulo.value = info.videosSubtitulo || "";
+  dom.cmsContatoTitulo.value = info.contatoTitulo || "";
+  dom.cmsContatoSubtitulo.value = info.contatoSubtitulo || "";
+  dom.cmsPatrocinadorTitulo.value = info.patrocinadorTitulo || "";
+  dom.cmsPatrocinadorSubtitulo.value = info.patrocinadorSubtitulo || "";
+  dom.cmsWhatsappNumero.value = info.whatsappNumero || "";
+  dom.cmsMatriculaUrl.value = info.matriculaUrl || "";
+  dom.cmsWhatsappMensagem.value = info.whatsappMensagem || "";
+  dom.cmsFacebookUrl.value = info.facebookUrl || "";
+  dom.cmsInstagramUrl.value = info.instagramUrl || "";
+
+  renderCmsSponsorTabsEditor(Array.isArray(info.patrocinadorSubabas) ? info.patrocinadorSubabas : []);
+  renderCmsUnitsEditor(info.unidades || []);
+  renderCmsSchedulesEditor(info.horarios || []);
+}
+
+function renderCmsUnitsEditor(units) {
+  dom.cmsUnitsEditor.replaceChildren();
+  units.forEach((unit, index) => {
+    const card = document.createElement("div");
+    card.className = "editor-card";
+    card.innerHTML = `
+      <div class="editor-card-top">
+        <span>Unidade ${index + 1}</span>
+        <button type="button" class="text-btn" data-remove-unit="${index}">Remover</button>
+      </div>
+      <input type="text" placeholder="Nome da unidade" value="${escapeHtml(unit.nome || "")}" data-unit-nome="${index}">
+      <input type="text" placeholder="Professor responsável" value="${escapeHtml(unit.professor || "")}" data-unit-prof="${index}">
+      <input type="text" placeholder="Endereço ou referência (opcional)" value="${escapeHtml(unit.endereco || "")}" data-unit-end="${index}">
+    `;
+    dom.cmsUnitsEditor.appendChild(card);
+  });
+
+  dom.cmsUnitsEditor.querySelectorAll("[data-remove-unit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const current = collectUnitsFromDom();
+      current.splice(Number(btn.dataset.removeUnit), 1);
+      renderCmsUnitsEditor(current);
+    });
+  });
+}
+
+function collectUnitsFromDom() {
+  const cards = dom.cmsUnitsEditor.querySelectorAll(".editor-card");
+  return Array.from(cards)
+    .map((card, i) => ({
+      nome: card.querySelector(`[data-unit-nome="${i}"]`)?.value.trim() || "",
+      professor: card.querySelector(`[data-unit-prof="${i}"]`)?.value.trim() || "",
+      endereco: card.querySelector(`[data-unit-end="${i}"]`)?.value.trim() || ""
+    }))
+    .filter((u) => u.nome);
+}
+
+function renderCmsSchedulesEditor(schedules) {
+  dom.cmsSchedulesEditor.replaceChildren();
+  schedules.forEach((item, index) => {
+    const linesText = Array.isArray(item.linhas) ? item.linhas.join("\n") : "";
+    const card = document.createElement("div");
+    card.className = "editor-card";
+    card.innerHTML = `
+      <div class="editor-card-top">
+        <span>Grade ${index + 1}</span>
+        <button type="button" class="text-btn" data-remove-sch="${index}">Remover</button>
+      </div>
+      <input type="text" placeholder="Nome da unidade" value="${escapeHtml(item.unidade || "")}" data-sch-unit="${index}">
+      <textarea rows="3" placeholder="Um horário por linha (ex: Seg e Qua: 18h00 às 19h30)" data-sch-lines="${index}">${escapeHtml(linesText)}</textarea>
+    `;
+    dom.cmsSchedulesEditor.appendChild(card);
+  });
+
+  dom.cmsSchedulesEditor.querySelectorAll("[data-remove-sch]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const current = collectSchedulesFromDom();
+      current.splice(Number(btn.dataset.removeSch), 1);
+      renderCmsSchedulesEditor(current);
+    });
+  });
+}
+
+function collectSchedulesFromDom() {
+  const cards = dom.cmsSchedulesEditor.querySelectorAll(".editor-card");
+  return Array.from(cards)
+    .map((card, i) => ({
+      unidade: card.querySelector(`[data-sch-unit="${i}"]`)?.value.trim() || "",
+      linhas: (card.querySelector(`[data-sch-lines="${i}"]`)?.value || "")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean)
+    }))
+    .filter((s) => s.unidade);
+}
+
+function slugifySponsorId(label, index) {
+  const base = String(label || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return base || `subaba-${index + 1}`;
+}
+
+function renderCmsSponsorTabsEditor(subabas) {
+  dom.cmsSponsorTabsEditor.replaceChildren();
+  if (!subabas.length) {
+    dom.cmsSponsorTabsEditor.innerHTML =
+      '<div class="admin-empty">Nenhuma sub-aba cadastrada. Clique em "+ Nova Sub-aba" para criar a primeira aba da Área do Patrocinador.</div>';
+    return;
+  }
+
+  const sponsorProgress = {
+    wrap: dom.cmsSponsorUploadProgress,
+    text: dom.cmsSponsorUploadText,
+    pct: dom.cmsSponsorUploadPct,
+    bar: dom.cmsSponsorUploadBar
+  };
+
+  subabas.forEach((item, index) => {
+    const imgUrl = sanitizeUrl(item.imagemUrl || "", "");
+    const card = document.createElement("div");
+    card.className = "editor-card";
+    card.dataset.sponsorId = item.id || slugifySponsorId(item.nome, index);
+    card.innerHTML = `
+      <div class="editor-card-top">
+        <span>Sub-aba ${index + 1}${item.nome ? ` | ${escapeHtml(item.nome)}` : ""}</span>
+        <div class="sponsor-card-actions">
+          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="-1" aria-label="Mover sub-aba ${index + 1} para cima" ${index === 0 ? "disabled" : ""}>&#8593;</button>
+          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="1" aria-label="Mover sub-aba ${index + 1} para baixo" ${index === subabas.length - 1 ? "disabled" : ""}>&#8595;</button>
+          <button type="button" class="text-btn" data-remove-sponsor="${index}">Remover</button>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field-group">
+          <label for="spNome-${index}">Nome da Sub-aba (exibido no botão)</label>
+          <input id="spNome-${index}" type="text" placeholder="Ex: Cota Ouro" value="${escapeHtml(item.nome || "")}" data-sponsor-nome="${index}">
+        </div>
+        <div class="field-group">
+          <label for="spTitulo-${index}">Título Interno da Sub-aba</label>
+          <input id="spTitulo-${index}" type="text" placeholder="Ex: Visibilidade em Campeonatos" value="${escapeHtml(item.titulo || "")}" data-sponsor-titulo="${index}">
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="spConteudo-${index}">Conteúdo / Texto Explicativo</label>
+        <textarea id="spConteudo-${index}" rows="4" placeholder="Escreva os parágrafos informativos exibidos dentro desta sub-aba..." data-sponsor-conteudo="${index}">${escapeHtml(item.conteudo || "")}</textarea>
+      </div>
+
+      <div class="media-edit-box ${imgUrl ? "" : "no-preview"}" data-sponsor-media-box="${index}">
+        <img class="sponsor-media-thumb" src="${escapeHtml(imgUrl)}" alt="Imagem da sub-aba ${index + 1}" data-sponsor-preview="${index}" ${imgUrl ? "" : "hidden"}>
+        <div class="media-edit-controls">
+          <label for="spImg-${index}">Imagem da Sub-aba (opcional)</label>
+          <input id="spImg-${index}" type="text" placeholder="Cole a URL da imagem ou envie abaixo" value="${escapeHtml(item.imagemUrl || "")}" data-sponsor-img="${index}">
+          <div class="inline-btn-row">
+            <label class="btn btn-secondary btn-sm file-btn">
+              Enviar Imagem (Upload)
+              <input type="file" accept="image/*" hidden data-sponsor-file="${index}">
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" data-clear-sponsor-img="${index}">Remover Imagem</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field-group">
+          <label for="spCtaTexto-${index}">Texto do Botão (opcional)</label>
+          <input id="spCtaTexto-${index}" type="text" placeholder="Ex: Falar com o Sensei sobre Patrocínio" value="${escapeHtml(item.ctaTexto || "")}" data-sponsor-cta-texto="${index}">
+        </div>
+        <div class="field-group">
+          <label for="spCtaUrl-${index}">Link do Botão (opcional)</label>
+          <input id="spCtaUrl-${index}" type="text" placeholder="Se vazio, abre o WhatsApp do Dojo" value="${escapeHtml(item.ctaUrl || "")}" data-sponsor-cta-url="${index}">
+        </div>
+      </div>
+    `;
+    dom.cmsSponsorTabsEditor.appendChild(card);
+
+    const mediaBox = card.querySelector(`[data-sponsor-media-box="${index}"]`);
+    const previewImg = card.querySelector(`[data-sponsor-preview="${index}"]`);
+    const urlInput = card.querySelector(`[data-sponsor-img="${index}"]`);
+    const fileInput = card.querySelector(`[data-sponsor-file="${index}"]`);
+    const clearBtn = card.querySelector(`[data-clear-sponsor-img="${index}"]`);
+
+    urlInput.addEventListener("input", () => {
+      const clean = sanitizeUrl(urlInput.value, "");
+      previewImg.src = clean;
+      previewImg.hidden = !clean;
+      mediaBox.classList.toggle("no-preview", !clean);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      urlInput.value = "";
+      previewImg.src = "";
+      previewImg.hidden = true;
+      mediaBox.classList.add("no-preview");
+    });
+
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      await uploadCmsImageAsset(file, urlInput, previewImg, sponsorProgress, mediaBox);
+      fileInput.value = "";
+    });
+  });
+
+  dom.cmsSponsorTabsEditor.querySelectorAll("[data-move-sponsor]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.moveSponsor);
+      const targetIdx = idx + Number(btn.dataset.dir);
+      const current = collectSponsorTabsFromDom();
+      if (targetIdx < 0 || targetIdx >= current.length) return;
+      [current[idx], current[targetIdx]] = [current[targetIdx], current[idx]];
+      renderCmsSponsorTabsEditor(current);
+    });
+  });
+
+  dom.cmsSponsorTabsEditor.querySelectorAll("[data-remove-sponsor]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const current = collectSponsorTabsFromDom();
+      current.splice(Number(btn.dataset.removeSponsor), 1);
+      renderCmsSponsorTabsEditor(current);
+    });
+  });
+}
+
+function collectSponsorTabsFromDom() {
+  const cards = dom.cmsSponsorTabsEditor.querySelectorAll(".editor-card");
+  return Array.from(cards)
+    .map((card, i) => {
+      const nome = card.querySelector(`[data-sponsor-nome="${i}"]`)?.value.trim() || "";
+      const titulo = card.querySelector(`[data-sponsor-titulo="${i}"]`)?.value.trim() || "";
+      const conteudo = card.querySelector(`[data-sponsor-conteudo="${i}"]`)?.value.trim() || "";
+      const imagemUrl = card.querySelector(`[data-sponsor-img="${i}"]`)?.value.trim() || "";
+      const ctaTexto = card.querySelector(`[data-sponsor-cta-texto="${i}"]`)?.value.trim() || "";
+      const ctaUrl = card.querySelector(`[data-sponsor-cta-url="${i}"]`)?.value.trim() || "";
+      return {
+        id: card.dataset.sponsorId || slugifySponsorId(nome, i),
+        nome,
+        titulo,
+        conteudo,
+        imagemUrl,
+        ctaTexto,
+        ctaUrl
+      };
+    })
+    .filter((item) => item.nome || item.titulo || item.conteudo);
+}
+
+function setupCmsHandlers() {
+  const defaults = getDefaultSiteContent();
+
+  dom.cmsLogoUrl.addEventListener("input", () => {
+    dom.cmsLogoPreview.src = sanitizeUrl(dom.cmsLogoUrl.value, defaults.logoUrl);
+  });
+  dom.cmsHeroImgUrl.addEventListener("input", () => {
+    dom.cmsHeroPreview.src = sanitizeUrl(dom.cmsHeroImgUrl.value, defaults.heroImagemUrl);
+  });
+
+  dom.cmsLogoResetBtn.addEventListener("click", () => {
+    dom.cmsLogoUrl.value = defaults.logoUrl;
+    dom.cmsLogoPreview.src = defaults.logoUrl;
+  });
+  dom.cmsHeroResetBtn.addEventListener("click", () => {
+    dom.cmsHeroImgUrl.value = defaults.heroImagemUrl;
+    dom.cmsHeroPreview.src = defaults.heroImagemUrl;
+  });
+
+  bindCmsSingleImageUpload(dom.cmsLogoFile, dom.cmsLogoUrl, dom.cmsLogoPreview);
+  bindCmsSingleImageUpload(dom.cmsHeroFile, dom.cmsHeroImgUrl, dom.cmsHeroPreview);
+
+  dom.addSponsorSubtabBtn.addEventListener("click", () => {
+    const subabas = collectSponsorTabsFromDom();
+    subabas.push({
+      id: `subaba-${Date.now()}`,
+      nome: "Nova Sub-aba",
+      titulo: "",
+      conteudo: "",
+      imagemUrl: "",
+      ctaTexto: "",
+      ctaUrl: ""
+    });
+    renderCmsSponsorTabsEditor(subabas);
+    dom.cmsSponsorTabsEditor.lastElementChild?.querySelector("[data-sponsor-nome]")?.focus();
+  });
+
+  dom.addUnitBtn.addEventListener("click", () => {
+    const units = collectUnitsFromDom();
+    units.push({ nome: "", professor: "", endereco: "" });
+    renderCmsUnitsEditor(units);
+  });
+
+  dom.addScheduleBtn.addEventListener("click", () => {
+    const schedules = collectSchedulesFromDom();
+    schedules.push({ unidade: "", linhas: [] });
+    renderCmsSchedulesEditor(schedules);
+  });
+
+  dom.cmsForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    const payload = {
+      logoUrl: dom.cmsLogoUrl.value.trim() || defaults.logoUrl,
+      heroImagemUrl: dom.cmsHeroImgUrl.value.trim() || defaults.heroImagemUrl,
+      nomeCompleto: dom.cmsNomeCompleto.value.trim(),
+      nomeCurto: dom.cmsNomeCurto.value.trim(),
+      subtitulo: dom.cmsSubtitulo.value.trim(),
+      cnpj: dom.cmsCnpj.value.trim(),
+      senseiResponsavel: dom.cmsSensei.value.trim(),
+      heroEyebrow: dom.cmsHeroEyebrow.value.trim(),
+      heroTitulo: dom.cmsHeroTitulo.value.trim(),
+      fraseKarate: dom.cmsFraseKarate.value.trim(),
+      heroCtaTexto: dom.cmsHeroCtaTexto.value.trim(),
+      sobreTitulo: dom.cmsSobreTitulo.value.trim(),
+      sobreTexto: dom.cmsSobreTexto.value.trim(),
+      eventosTitulo: dom.cmsEventosTitulo.value.trim(),
+      eventosSubtitulo: dom.cmsEventosSubtitulo.value.trim(),
+      fotosTitulo: dom.cmsFotosTitulo.value.trim(),
+      fotosSubtitulo: dom.cmsFotosSubtitulo.value.trim(),
+      videosTitulo: dom.cmsVideosTitulo.value.trim(),
+      videosSubtitulo: dom.cmsVideosSubtitulo.value.trim(),
+      contatoTitulo: dom.cmsContatoTitulo.value.trim(),
+      contatoSubtitulo: dom.cmsContatoSubtitulo.value.trim(),
+      patrocinadorTitulo: dom.cmsPatrocinadorTitulo.value.trim(),
+      patrocinadorSubtitulo: dom.cmsPatrocinadorSubtitulo.value.trim(),
+      whatsappNumero: dom.cmsWhatsappNumero.value.trim(),
+      matriculaUrl: dom.cmsMatriculaUrl.value.trim(),
+      whatsappMensagem: dom.cmsWhatsappMensagem.value.trim(),
+      facebookUrl: dom.cmsFacebookUrl.value.trim(),
+      instagramUrl: dom.cmsInstagramUrl.value.trim(),
+      patrocinadorSubabas: collectSponsorTabsFromDom(),
+      unidades: collectUnitsFromDom(),
+      horarios: collectSchedulesFromDom()
+    };
+
+    dom.cmsSubmitBtns.forEach((btn) => {
+      if (!btn.dataset.defaultLabel) btn.dataset.defaultLabel = btn.textContent.trim();
+      btn.disabled = true;
+      btn.textContent = "Salvando...";
+    });
+
+    const { error } = await supabase
+      .from("site_config")
+      .upsert({ id: 1, conteudo: payload }, { onConflict: "id" });
+
+    dom.cmsSubmitBtns.forEach((btn) => {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.defaultLabel || "Salvar Alterações";
+    });
+
+    if (error) {
+      showToast(`Erro ao salvar alterações: ${error.message}`, "error");
+      return;
+    }
+
+    showToast("Site atualizado com sucesso! As alterações já estão ativas.", "success");
+  });
+}
+
+async function uploadCmsImageAsset(file, urlInput, previewImg, progressEls, containerEl = null) {
+  if (!isCloudinaryConfigured()) {
+    showToast("Configure o Cloudinary em config.js para enviar imagens direto pelo painel.", "error");
+    return false;
+  }
+
+  progressEls.wrap.hidden = false;
+  try {
+    const res = await uploadToCloudinary(file, "image", (pct) => {
+      progressEls.text.textContent = `Enviando "${file.name}"...`;
+      progressEls.pct.textContent = `${pct}%`;
+      progressEls.bar.style.width = `${pct}%`;
+    });
+    urlInput.value = res.secure_url;
+    previewImg.src = res.secure_url;
+    previewImg.hidden = false;
+    if (containerEl) containerEl.classList.remove("no-preview");
+    showToast('Imagem enviada! Clique em "Salvar Alterações" para aplicar no site.', "success");
+    return true;
+  } catch (err) {
+    showToast(`Erro no upload: ${err.message}`, "error");
+    return false;
+  } finally {
+    progressEls.wrap.hidden = true;
+    progressEls.bar.style.width = "0%";
+  }
+}
+
+function bindCmsSingleImageUpload(fileInput, urlInput, previewImg) {
+  const progressEls = {
+    wrap: dom.cmsUploadProgress,
+    text: dom.cmsUploadText,
+    pct: dom.cmsUploadPct,
+    bar: dom.cmsUploadBar
+  };
+
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    await uploadCmsImageAsset(file, urlInput, previewImg, progressEls);
+    fileInput.value = "";
+  });
+}
+
+// ============================================================================
+// Aba 5: Acessos / Equipe
+// ============================================================================
+
+function setupAccessHandlers() {
+  dom.accessForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    const nome = dom.accessName.value.trim();
+    const email = dom.accessEmail.value.trim().toLowerCase();
+    const nivel = dom.accessLevel.value;
+
+    dom.accessSubmitBtn.disabled = true;
+    const { error } = await supabase.from("administradores").insert([
+      { nome, email, nivel, ativo: true }
+    ]);
+    dom.accessSubmitBtn.disabled = false;
+
+    if (error) {
+      showToast(`Erro ao autorizar acesso: ${error.message}`, "error");
+      return;
+    }
+
+    showToast("Colaborador autorizado com sucesso.", "success");
+    dom.accessForm.reset();
+    loadAccessTeam();
+  });
+}
+
+async function loadAccessTeam() {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from("administradores")
+    .select("*")
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    showToast("Erro ao listar equipe.", "error");
+    return;
+  }
+
+  state.team = data || [];
+  dom.accessCount.textContent = String(state.team.length);
+
+  dom.adminAccessList.innerHTML = state.team
+    .map((member) => {
+      const isSelf = (member.email || "").toLowerCase() === state.currentEmail;
+      const roleLabel = member.nivel === "master" ? "Mestre Principal" : "Auxiliar";
+      const statusLabel = member.ativo ? "Ativo" : "Pausado";
+
+      return `
+        <article class="admin-item admin-item-row">
+          <div class="admin-item-info">
+            <h3 class="admin-item-title">${escapeHtml(member.nome || member.email)}</h3>
+            <p class="admin-item-sub">
+              ${escapeHtml(member.email)} | <strong>${roleLabel}</strong> | ${statusLabel}
+            </p>
+          </div>
+          <div class="admin-item-actions">
+            ${
+              isSelf
+                ? '<span class="count-pill">Você</span>'
+                : `
+                  <button type="button" class="btn btn-secondary btn-sm" data-toggle-admin="${escapeHtml(member.id)}" data-next="${!member.ativo}">
+                    ${member.ativo ? "Pausar" : "Reativar"}
+                  </button>
+                  <button type="button" class="btn btn-danger btn-sm" data-delete-admin="${escapeHtml(member.id)}">
+                    Remover
+                  </button>
+                `
+            }
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  dom.adminAccessList.querySelectorAll("[data-toggle-admin]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.toggleAdmin;
+      const nextActive = btn.dataset.next === "true";
+      const { error: upErr } = await supabase
+        .from("administradores")
+        .update({ ativo: nextActive })
+        .eq("id", id);
+      if (upErr) {
+        showToast("Erro ao atualizar status.", "error");
+        return;
+      }
+      showToast(nextActive ? "Acesso reativado." : "Acesso pausado.", "success");
+      loadAccessTeam();
+    });
+  });
+
+  dom.adminAccessList.querySelectorAll("[data-delete-admin]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.deleteAdmin;
+      requestConfirm("Remover a permissão administrativa deste e-mail?", async () => {
+        const { error: delErr } = await supabase.from("administradores").delete().eq("id", id);
+        if (delErr) {
+          showToast("Erro ao remover acesso.", "error");
+          return;
+        }
+        showToast("Acesso removido.", "success");
+        loadAccessTeam();
+      });
+    });
+  });
+}
+
+// ============================================================================
+// Upload Cloudinary via XMLHttpRequest + Helpers
+// ============================================================================
+
+function uploadToCloudinary(file, resourceType, onProgress) {
+  return new Promise((resolve, reject) => {
+    const cloudName = CONFIG.CLOUDINARY_CLOUD_NAME.trim();
+    const uploadPreset = CONFIG.CLOUDINARY_UPLOAD_PRESET.trim();
+    const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resourceType}/upload`;
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("upload_preset", uploadPreset);
+    if (CONFIG.CLOUDINARY_FOLDER) {
+      formData.append("folder", CONFIG.CLOUDINARY_FOLDER);
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", endpoint);
+
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && typeof onProgress === "function") {
+        const pct = Math.min(100, Math.round((event.loaded / event.total) * 100));
+        onProgress(pct, event.loaded, event.total);
+      }
+    });
+
+    xhr.addEventListener("load", () => {
+      try {
+        const data = JSON.parse(xhr.responseText || "{}");
+        if (xhr.status >= 200 && xhr.status < 300 && data.secure_url) {
+          resolve(data);
+        } else {
+          reject(new Error(data?.error?.message || `Status HTTP ${xhr.status}`));
+        }
+      } catch {
+        reject(new Error("Resposta inválida do Cloudinary."));
+      }
+    });
+
+    xhr.addEventListener("error", () => reject(new Error("Erro de rede ao conectar ao Cloudinary.")));
+    xhr.send(formData);
+  });
+}
+
+function bindDropzone(dropzoneEl, inputEl, onFiles) {
+  inputEl.addEventListener("change", () => {
+    if (inputEl.files?.length) onFiles(inputEl.files);
+  });
+
+  ["dragenter", "dragover"].forEach((evt) => {
+    dropzoneEl.addEventListener(evt, (event) => {
+      event.preventDefault();
+      dropzoneEl.classList.add("is-dragover");
+    });
+  });
+
+  ["dragleave", "drop"].forEach((evt) => {
+    dropzoneEl.addEventListener(evt, (event) => {
+      event.preventDefault();
+      dropzoneEl.classList.remove("is-dragover");
+    });
+  });
+
+  dropzoneEl.addEventListener("drop", (event) => {
+    if (event.dataTransfer?.files?.length) onFiles(event.dataTransfer.files);
+  });
+}
+
+function resolveCategory(selectEl, customInputEl) {
+  return selectEl.value === "__custom__" ? customInputEl.value.trim() : selectEl.value;
+}
+
+function setupConfirmModal() {
+  const close = () => {
+    dom.confirmModal.hidden = true;
+    state.confirmCallback = null;
+  };
+  dom.confirmCancelBtn.addEventListener("click", close);
+  dom.confirmBackdrop.addEventListener("click", close);
+  dom.confirmOkBtn.addEventListener("click", async () => {
+    const fn = state.confirmCallback;
+    close();
+    if (typeof fn === "function") await fn();
+  });
+}
+
+function requestConfirm(message, onConfirm) {
+  dom.confirmMessage.textContent = message;
+  state.confirmCallback = onConfirm;
+  dom.confirmModal.hidden = false;
+  dom.confirmOkBtn.focus();
+}
+
+function showToast(message, type = "success") {
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${type}`;
+  toast.textContent = message;
+  dom.toastContainer.appendChild(toast);
+  window.setTimeout(() => toast.remove(), 4200);
+}

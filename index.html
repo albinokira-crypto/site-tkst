@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tradicional Karatê-Dô Shotokan Tsuyoi | TKST</title>
+  <meta name="description" content="Site oficial da Associação Tradicional Karatê-Dô Shotokan Tsuyoi (TKST). Conheça nossa trajetória, calendário de eventos, galeria de fotos, vídeos, unidades e horários.">
+  <meta name="theme-color" content="#07080C">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Tradicional Karatê-Dô Shotokan Tsuyoi | TKST">
+  <meta property="og:description" content="Tradição Shotokan, eventos oficiais, galeria de fotos e vídeos do Dojo TKST.">
+  <meta property="og:image" content="./assets/images/hero-dojo.jpg">
+
+  <link rel="icon" type="image/png" href="./assets/images/favicon.png">
+  <link rel="preload" as="image" href="./assets/images/hero-dojo.jpg" fetchpriority="high">
+
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261214d">
+  <link rel="stylesheet" href="./assets/css/main.css?v=20261214d">
+</head>
+<body>
+  <a class="skip-link" href="#main">Pular para o conteúdo</a>
+
+  <!-- Fundo 3D WebGL Futurista + Grade Espacial -->
+  <div class="scene-backdrop" aria-hidden="true">
+    <img
+      id="heroBgImg"
+      src="./assets/images/hero-dojo.jpg"
+      alt="Dojo Tradicional Karatê-Dô Shotokan Tsuyoi"
+      width="1600"
+      height="900"
+      loading="eager"
+      fetchpriority="high"
+      decoding="async"
+      class="scene-photo"
+    >
+    <div class="scene-grid-fallback"></div>
+    <canvas id="bg3dCanvas" class="scene-canvas"></canvas>
+    <div class="scene-scrim"></div>
+    <img
+      src="./assets/images/kanji-shotokan.png"
+      alt="Caligrafia Shotokan"
+      width="120"
+      height="360"
+      decoding="async"
+      class="scene-kanji"
+    >
+  </div>
+
+  <!-- Barra Superior Fixa (Logo + Nome Oficial -> volta para Inicio) -->
+  <header class="site-header" id="siteHeader">
+    <div class="container nav-inner">
+      <a
+        href="#inicio"
+        id="brandHomeLink"
+        class="brand-link"
+        aria-label="Voltar para a página inicial - Tradicional Karatê-Dô Shotokan Tsuyoi"
+      >
+        <img
+          id="brandLogoImg"
+          src="./assets/images/logo-tkst.png"
+          alt="Logo oficial TKST"
+          width="44"
+          height="44"
+          decoding="async"
+        >
+        <span class="brand-text">
+          <strong id="headerDojoName">Tradicional Karatê-Dô Shotokan Tsuyoi</strong>
+          <span id="headerDojoSub">TKST · Filiado à LBLA</span>
+        </span>
+      </a>
+
+      <nav class="nav-desktop" aria-label="Abas principais">
+        <button type="button" class="nav-tab-btn is-active" data-tab-trigger="inicio">Início</button>
+        <button type="button" class="nav-tab-btn" data-tab-trigger="eventos">Eventos</button>
+        <button type="button" class="nav-tab-btn" data-tab-trigger="fotos">Fotos</button>
+        <button type="button" class="nav-tab-btn" data-tab-trigger="videos">Vídeos</button>
+        <button type="button" class="nav-tab-btn" data-tab-trigger="patrocinador">Área do Patrocinador</button>
+        <button type="button" class="nav-tab-btn" data-tab-trigger="contato">Dojo &amp; Contato</button>
+      </nav>
+
+      <div class="nav-actions">
+        <!-- Oculto por padrao para visitantes/patrocinadores; aparece apenas se sessao admin estiver ativa -->
+        <a href="/admin" id="masterShortcutBtn" class="master-link" hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="11" width="14" height="10" rx="1"></rect>
+            <path d="M8 11V7a4 4 0 1 1 8 0v4"></path>
+          </svg>
+          <span>Painel Mestre</span>
+        </a>
+
+        <button
+          type="button"
+          class="menu-toggle"
+          id="menuToggle"
+          aria-label="Abrir menu"
+          aria-expanded="false"
+          aria-controls="mobileDrawer"
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Menu Mobile -->
+  <div class="mobile-drawer" id="mobileDrawer" hidden>
+    <nav class="mobile-drawer-nav" aria-label="Menu móvel">
+      <button type="button" class="drawer-link" data-tab-trigger="inicio">Início</button>
+      <button type="button" class="drawer-link" data-tab-trigger="eventos">Eventos</button>
+      <button type="button" class="drawer-link" data-tab-trigger="fotos">Galeria de Fotos</button>
+      <button type="button" class="drawer-link" data-tab-trigger="videos">Galeria de Vídeos</button>
+      <button type="button" class="drawer-link" data-tab-trigger="patrocinador">Área do Patrocinador</button>
+      <button type="button" class="drawer-link" data-tab-trigger="contato">Unidades, Horários e Contato</button>
+    </nav>
+  </div>
+
+  <!-- Conteudo Alternado por Aba em Tela Cheia (sem modal cortando a visao e sem rolagem longa) -->
+  <main id="main" class="views-shell">
+    <!-- ABA 1: INICIO -->
+    <section id="view-inicio" class="page-view page-view-hero" data-view="inicio" aria-labelledby="heroTitle">
+      <div class="container hero-stage">
+        <div class="hero-copy">
+          <p class="hero-eyebrow" id="heroEyebrow">Tradição Shotokan · Excelência no Tatame</p>
+          <h1 class="hero-title" id="heroTitle">
+            Tradicional Karatê-Dô Shotokan Tsuyoi
+          </h1>
+          <p class="hero-quote" id="heroQuote">
+            Karate ni sente nashi: no Karatê não existe primeiro ataque. Formação técnica, disciplina e caráter para atletas, famílias e parceiros.
+          </p>
+
+          <div class="hero-cta-group">
+            <a
+              href="#fale-conosco"
+              id="heroWhatsappBtn"
+              class="btn btn-primary"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"></path>
+                <path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"></path>
+              </svg>
+              <span id="heroCtaLabel">Fale Conosco no WhatsApp</span>
+            </a>
+
+            <button type="button" class="btn btn-glass" data-tab-trigger="eventos">
+              Explorar Eventos
+            </button>
+          </div>
+
+          <div class="stage-quick-tabs" role="group" aria-label="Acesso rápido às abas">
+            <button type="button" class="stage-chip" data-tab-trigger="eventos">
+              <span>Eventos</span>
+              <small>Agenda</small>
+            </button>
+            <button type="button" class="stage-chip" data-tab-trigger="fotos">
+              <span>Fotos</span>
+              <small>Galeria</small>
+            </button>
+            <button type="button" class="stage-chip" data-tab-trigger="videos">
+              <span>Vídeos</span>
+              <small>Acervo</small>
+            </button>
+            <button type="button" class="stage-chip" data-tab-trigger="patrocinador">
+              <span>Patrocinador</span>
+              <small>Parcerias</small>
+            </button>
+            <button type="button" class="stage-chip" data-tab-trigger="contato">
+              <span>Dojo &amp; Horários</span>
+              <small>3 Unidades</small>
+            </button>
+          </div>
+        </div>
+
+        <aside class="sponsor-card" aria-label="Resumo institucional TKST">
+          <div class="sponsor-card-beam" aria-hidden="true"></div>
+          <img
+            id="sponsorLogoImg"
+            src="./assets/images/logo-tkst.png"
+            alt="Emblema TKST"
+            width="74"
+            height="74"
+            decoding="async"
+            class="sponsor-crest"
+          >
+          <h2 id="sobreTituloCard">Tradição, Disciplina e Credibilidade</h2>
+          <p id="sobreTextoCard">
+            A Associação Tradicional Karatê-Dô Shotokan Tsuyoi (TKST) atua na formação técnica e humana de crianças, jovens e adultos, representando o Karatê Shotokan com seriedade em exames, seminários e competições oficiais.
+          </p>
+          <div class="sponsor-meta">
+            <span id="sponsorCnpj">CNPJ 48.028.952/0001-40</span>
+            <span id="sponsorFiliacao">Filiado à LBLA</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm btn-full" data-tab-trigger="patrocinador">
+            Área do Patrocinador
+          </button>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ABA 2: EVENTOS -->
+    <section id="view-eventos" class="page-view" data-view="eventos" aria-labelledby="eventosViewTitle" hidden>
+      <div class="container view-inner">
+        <div class="view-header">
+          <div>
+            <h2 id="eventosViewTitle" class="view-title">Calendário de Eventos</h2>
+            <p id="eventosViewSubtitle" class="view-subtitle"></p>
+          </div>
+          <button type="button" class="btn btn-glass btn-sm" data-tab-trigger="inicio">Voltar ao Início</button>
+        </div>
+
+        <div id="eventsList" class="events-layout" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- ABA 3: FOTOS -->
+    <section id="view-fotos" class="page-view" data-view="fotos" aria-labelledby="fotosViewTitle" hidden>
+      <div class="container view-inner">
+        <div class="view-header view-header-wrap">
+          <div>
+            <h2 id="fotosViewTitle" class="view-title">Galeria de Fotos</h2>
+            <p id="fotosViewSubtitle" class="view-subtitle"></p>
+          </div>
+          <div class="view-header-actions">
+            <div class="filter-bar" id="photoFilters" role="tablist" aria-label="Filtrar fotos por categoria"></div>
+            <button type="button" class="btn btn-glass btn-sm" data-tab-trigger="inicio">Voltar ao Início</button>
+          </div>
+        </div>
+
+        <div id="photosGrid" class="photos-grid" aria-live="polite"></div>
+
+        <div class="load-more-wrap" id="photosLoadMoreWrap" hidden>
+          <button type="button" id="photosLoadMoreBtn" class="btn btn-secondary">
+            Carregar mais fotos
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 4: VIDEOS -->
+    <section id="view-videos" class="page-view" data-view="videos" aria-labelledby="videosViewTitle" hidden>
+      <div class="container view-inner">
+        <div class="view-header view-header-wrap">
+          <div>
+            <h2 id="videosViewTitle" class="view-title">Galeria de Vídeos</h2>
+            <p id="videosViewSubtitle" class="view-subtitle"></p>
+          </div>
+          <div class="view-header-actions">
+            <div class="filter-bar" id="videoFilters" role="tablist" aria-label="Filtrar vídeos por categoria"></div>
+            <button type="button" class="btn btn-glass btn-sm" data-tab-trigger="inicio">Voltar ao Início</button>
+          </div>
+        </div>
+
+        <div id="videosGrid" class="videos-grid" aria-live="polite"></div>
+
+        <div class="load-more-wrap" id="videosLoadMoreWrap" hidden>
+          <button type="button" id="videosLoadMoreBtn" class="btn btn-secondary">
+            Carregar mais vídeos
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 5: AREA DO PATROCINADOR (SUB-ABAS EDITAVEIS PELO MESTRE) -->
+    <section id="view-patrocinador" class="page-view" data-view="patrocinador" aria-labelledby="patrocinadorViewTitle" hidden>
+      <div class="container view-inner">
+        <div class="view-header">
+          <div>
+            <h2 id="patrocinadorViewTitle" class="view-title">Área do Patrocinador</h2>
+            <p id="patrocinadorViewSubtitle" class="view-subtitle"></p>
+          </div>
+          <button type="button" class="btn btn-glass btn-sm" data-tab-trigger="inicio">Voltar ao Início</button>
+        </div>
+
+        <div id="sponsorSubtabsBar" class="sponsor-subtabs" role="tablist" aria-label="Sub-abas da Área do Patrocinador"></div>
+        <div id="sponsorSubtabPanel" class="sponsor-panel" role="tabpanel" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- ABA 6: DOJO, UNIDADES, HORARIOS & CONTATO -->
+    <section id="view-contato" class="page-view" data-view="contato" aria-labelledby="contatoViewTitle" hidden>
+      <div class="container view-inner">
+        <div class="view-header">
+          <div>
+            <h2 id="contatoViewTitle" class="view-title">Unidades, Horários e Contato</h2>
+            <p id="contatoViewSubtitle" class="view-subtitle"></p>
+          </div>
+          <button type="button" class="btn btn-glass btn-sm" data-tab-trigger="inicio">Voltar ao Início</button>
+        </div>
+
+        <div class="contact-modal-grid">
+          <div class="contact-col">
+            <div class="info-box">
+              <h2 id="modalSobreTitle">Tradição, Disciplina e Credibilidade</h2>
+              <p id="modalSobreText"></p>
+              <div class="info-cred-row">
+                <span id="modalSensei">Sensei Diego de Brito Albino</span>
+                <span id="modalCnpj">CNPJ 48.028.952/0001-40</span>
+                <span id="modalFiliacao">Filiado à LBLA</span>
+              </div>
+            </div>
+
+            <h2 class="block-heading">Unidades de Treinamento</h2>
+            <div id="modalUnitsList" class="units-grid"></div>
+          </div>
+
+          <div class="contact-col">
+            <h2 class="block-heading">Horários de Treino</h2>
+            <div id="modalScheduleList" class="schedule-list"></div>
+
+            <div class="contact-cta-box">
+              <h2>Fale Conosco e Parcerias</h2>
+              <p>
+                Dúvidas sobre aulas experimentais, eventos oficiais, apresentações ou apoio ao esporte.
+              </p>
+              <div class="contact-cta-actions">
+                <a
+                  href="#fale-conosco"
+                  id="modalWhatsappBtn"
+                  class="btn btn-primary"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Fale Conosco (21) 97211-4672
+                </a>
+                <a
+                  href="#matricula"
+                  id="modalMatriculaBtn"
+                  class="btn btn-secondary"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                >
+                  Matrícula Online
+                </a>
+              </div>
+              <div class="modal-social-links" id="modalSocialLinks"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="setupNotice" class="setup-pill" hidden>
+      <span>Modo Demonstração ativo. Preencha <code>config.js</code> e execute <code>setup_supabase.sql</code> para carregar dados reais.</span>
+      <button type="button" id="setupNoticeClose" class="setup-pill-close" aria-label="Fechar aviso">&times;</button>
+    </div>
+  </main>
+
+  <!-- Barra Flutuante Vertical (WhatsApp Fale Conosco + Facebook + Instagram, um embaixo do outro) -->
+  <aside class="social-dock" aria-label="Canais oficiais de contato e redes sociais">
+    <a
+      href="#fale-conosco"
+      id="dockWhatsapp"
+      class="dock-btn dock-whatsapp"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Fale Conosco no WhatsApp (21) 97211-4672"
+      title="Fale Conosco no WhatsApp"
+    >
+      <span class="dock-label">Fale Conosco</span>
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"></path>
+        <path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"></path>
+      </svg>
+    </a>
+
+    <a
+      href="#facebook"
+      id="dockFacebook"
+      class="dock-btn dock-facebook"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Facebook oficial TKST"
+      title="Facebook"
+    >
+      <span class="dock-label">Facebook</span>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M7 10v4h3v7h4v-7h3l1 -4h-4v-2a1 1 0 0 1 1 -1h3v-4h-3a5 5 0 0 0 -5 5v2h-3"></path>
+      </svg>
+    </a>
+
+    <a
+      href="#instagram"
+      id="dockInstagram"
+      class="dock-btn dock-instagram"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Instagram oficial TKST"
+      title="Instagram"
+    >
+      <span class="dock-label">Instagram</span>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="16" rx="4"></rect>
+        <circle cx="12" cy="12" r="3"></circle>
+        <line x1="16.5" y1="7.5" x2="16.5" y2="7.501"></line>
+      </svg>
+    </a>
+  </aside>
+
+  <!-- Modal Lightbox de Fotos (exclusivo para ampliar fotos da galeria) -->
+  <div
+    id="lightboxModal"
+    class="lightbox"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="lightboxCaption"
+    hidden
+  >
+    <div class="lightbox-backdrop" data-lightbox-close></div>
+
+    <div class="lightbox-shell">
+      <header class="lightbox-topbar">
+        <span id="lightboxCounter" class="lightbox-counter">1 / 1</span>
+        <button
+          type="button"
+          class="lightbox-close"
+          id="lightboxCloseBtn"
+          aria-label="Fechar visualização"
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+
+      <div class="lightbox-stage">
+        <button
+          type="button"
+          class="lightbox-nav lightbox-prev"
+          id="lightboxPrevBtn"
+          aria-label="Foto anterior"
+        >
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+
+        <figure class="lightbox-figure">
+          <img id="lightboxImg" src="" alt="Visualização ampliada da foto" decoding="async">
+          <figcaption class="lightbox-meta">
+            <span id="lightboxCategory" class="lightbox-cat"></span>
+            <p id="lightboxCaption"></p>
+          </figcaption>
+        </figure>
+
+        <button
+          type="button"
+          class="lightbox-nav lightbox-next"
+          id="lightboxNextBtn"
+          aria-label="Próxima foto"
+        >
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="publicToastContainer" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="./assets/js/site.js?v=20261214d"></script>
+</body>
+</html>
