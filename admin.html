@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#07080C">
 
   <link rel="icon" type="image/png" href="./assets/images/favicon.png">
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261214d">
-  <link rel="stylesheet" href="./assets/css/admin.css?v=20261214d">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261214e">
+  <link rel="stylesheet" href="./assets/css/admin.css?v=20261214e">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -288,14 +288,14 @@
                 Upload direto (Cloudinary)
               </button>
               <button type="button" class="source-btn" data-video-source="youtube">
-                Colar link do YouTube
+                Colar link(s) do YouTube
               </button>
             </div>
 
             <form id="videoUploadForm" class="stack-form">
               <div class="field-group">
-                <label for="videoTitle">Título do Vídeo</label>
-                <input id="videoTitle" type="text" placeholder="Ex: Kata Heian Shodan - Demonstração" required>
+                <label for="videoTitle">Título Base (opcional em lote)</label>
+                <input id="videoTitle" type="text" placeholder="Ex: Exame de Faixa (se vazio, gera título automático editável)">
               </div>
 
               <div class="field-group">
@@ -314,24 +314,41 @@
                 <input id="videoCustomCategory" type="text" placeholder="Ex: Kumite">
               </div>
 
-              <div id="videoCloudinaryBlock" class="field-group">
-                <label for="videoFileInput">Arquivo de Vídeo</label>
-                <div id="videoDropzone" class="dropzone">
-                  <input id="videoFileInput" type="file" accept="video/*" class="dropzone-input">
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polygon points="23 7 16 12 23 17 23 7"></polygon>
-                    <rect x="1" y="5" width="15" height="14" rx="1"></rect>
-                  </svg>
-                  <p id="videoFileName"><strong>Arraste o vídeo aqui</strong> ou toque para escolher</p>
-                  <span>MP4, MOV ou WebM (capa .jpg gerada automaticamente)</span>
+              <div id="videoCloudinaryBlock" class="stack-form">
+                <div class="field-group">
+                  <label for="videoFileInput">Selecionar Vídeos (um ou vários)</label>
+                  <div id="videoDropzone" class="dropzone">
+                    <input id="videoFileInput" type="file" accept="video/*" multiple class="dropzone-input">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                      <rect x="1" y="5" width="15" height="14" rx="1"></rect>
+                    </svg>
+                    <p id="videoFileName"><strong>Arraste um ou vários vídeos aqui</strong> ou toque para escolher</p>
+                    <span>MP4, MOV ou WebM (capa .jpg gerada automaticamente)</span>
+                  </div>
+                </div>
+
+                <div id="videoQueueWrap" class="queue-preview" hidden>
+                  <div class="queue-header">
+                    <span id="videoQueueSummary">0 vídeo(s) selecionado(s)</span>
+                    <button type="button" id="clearVideoQueueBtn" class="text-btn">Limpar</button>
+                  </div>
+                  <div id="videoQueueList" class="video-queue-list"></div>
                 </div>
               </div>
 
-              <div id="videoYoutubeBlock" class="field-group" hidden>
-                <label for="videoYoutubeUrl">Link do YouTube</label>
-                <input id="videoYoutubeUrl" type="url" placeholder="https://www.youtube.com/watch?v=... ou https://youtu.be/...">
-                <div id="youtubePreview" class="yt-preview" hidden>
-                  <img id="youtubePreviewImg" src="" alt="Prévia da miniatura do YouTube">
+              <div id="videoYoutubeBlock" class="stack-form" hidden>
+                <div class="field-group">
+                  <label for="videoYoutubeUrls">Links do YouTube (um por linha para enviar em lote)</label>
+                  <textarea id="videoYoutubeUrls" rows="4" placeholder="Cole 1 ou vários links do YouTube (um por linha)&#10;https://www.youtube.com/watch?v=...&#10;https://youtu.be/..."></textarea>
+                </div>
+
+                <div id="ytQueueWrap" class="queue-preview" hidden>
+                  <div class="queue-header">
+                    <span id="ytQueueSummary">0 link(s) identificado(s)</span>
+                    <button type="button" id="clearYtQueueBtn" class="text-btn">Limpar</button>
+                  </div>
+                  <div id="ytQueueList" class="video-queue-list"></div>
                 </div>
               </div>
 
@@ -346,7 +363,7 @@
               </div>
 
               <button type="submit" id="videoSubmitBtn" class="btn btn-primary btn-full">
-                Publicar Vídeo
+                Publicar Vídeos
               </button>
             </form>
           </div>
@@ -705,6 +722,6 @@
 
   <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/admin.js?v=20261214d"></script>
+  <script type="module" src="./assets/js/admin.js?v=20261214e"></script>
 </body>
 </html>

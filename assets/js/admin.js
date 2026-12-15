@@ -32,6 +32,8 @@ const state = {
   team: [],
   cmsContent: null,
   photoFiles: [],
+  videoFiles: [],
+  youtubeQueue: [],
   videoSource: "cloudinary",
   confirmCallback: null
 };
@@ -97,10 +99,16 @@ const dom = {
   videoDropzone: document.getElementById("videoDropzone"),
   videoFileInput: document.getElementById("videoFileInput"),
   videoFileName: document.getElementById("videoFileName"),
+  videoQueueWrap: document.getElementById("videoQueueWrap"),
+  videoQueueSummary: document.getElementById("videoQueueSummary"),
+  videoQueueList: document.getElementById("videoQueueList"),
+  clearVideoQueueBtn: document.getElementById("clearVideoQueueBtn"),
   videoYoutubeBlock: document.getElementById("videoYoutubeBlock"),
-  videoYoutubeUrl: document.getElementById("videoYoutubeUrl"),
-  youtubePreview: document.getElementById("youtubePreview"),
-  youtubePreviewImg: document.getElementById("youtubePreviewImg"),
+  videoYoutubeUrls: document.getElementById("videoYoutubeUrls"),
+  ytQueueWrap: document.getElementById("ytQueueWrap"),
+  ytQueueSummary: document.getElementById("ytQueueSummary"),
+  ytQueueList: document.getElementById("ytQueueList"),
+  clearYtQueueBtn: document.getElementById("clearYtQueueBtn"),
   videoProgressWrap: document.getElementById("videoProgressWrap"),
   videoProgressText: document.getElementById("videoProgressText"),
   videoProgressPct: document.getElementById("videoProgressPct"),
@@ -578,15 +586,28 @@ function renderPhotoQueue() {
   dom.photoQueueWrap.hidden = false;
   dom.photoQueueSummary.textContent = `${state.photoFiles.length} imagem(ns) pronta(s) para envio`;
 
-  state.photoFiles.forEach((file) => {
+  state.photoFiles.forEach((file, index) => {
     const objectUrl = URL.createObjectURL(file);
     const wrap = document.createElement("div");
     wrap.className = "queue-thumb-item";
+
     const img = document.createElement("img");
     img.src = objectUrl;
     img.alt = file.name;
     img.onload = () => URL.revokeObjectURL(objectUrl);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "queue-thumb-remove";
+    removeBtn.setAttribute("aria-label", `Remover foto ${file.name}`);
+    removeBtn.textContent = "×";
+    removeBtn.addEventListener("click", () => {
+      state.photoFiles.splice(index, 1);
+      renderPhotoQueue();
+    });
+
     wrap.appendChild(img);
+    wrap.appendChild(removeBtn);
     dom.photoQueueThumbs.appendChild(wrap);
   });
 }
@@ -657,6 +678,222 @@ async function deletePhoto(id) {
 // Aba 3: Subir Videos
 // ============================================================================
 
+function formatFilenameAsTitle(filename) {
+  const clean = String(filename || "")
+    .replace(/\.[^/.]+$/, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean || "Vídeo TKST";
+}
+
+function getYoutubeDefaultTitle(item, index) {
+  return item.fetchedTitle || `Vídeo do YouTube ${index + 1}`;
+}
+
+function applyBaseTitleToQueue(queue, baseTitle, fallbackFn) {
+  const total = queue.length;
+  queue.forEach((item, idx) => {
+    if (item.manualTitle) return;
+    if (baseTitle) {
+      item.title = total === 1 ? baseTitle : `${baseTitle} - ${idx + 1}`;
+    } else {
+      item.title = fallbackFn(item, idx);
+    }
+  });
+}
+
+function renderVideoQueueRows({ wrapEl, summaryEl, listEl, items, summaryText, thumbFn, metaFn, onRemove }) {
+  listEl.replaceChildren();
+  if (!items.length) {
+    wrapEl.hidden = true;
+    return;
+  }
+
+  wrapEl.hidden = false;
+  summaryEl.textContent = summaryText;
+
+  items.forEach((item, index) => {
+    const thumbUrl = thumbFn ? thumbFn(item) : "";
+    const row = document.createElement("div");
+    row.className = `video-queue-item ${thumbUrl ? "" : "no-thumb"}`.trim();
+    if (item.ytId) row.dataset.ytId = item.ytId;
+
+    const metaInfo = metaFn(item, index);
+    row.innerHTML = `
+      ${thumbUrl ? `<img class="video-queue-thumb" src="${escapeHtml(thumbUrl)}" alt="Miniatura ${index + 1}">` : ""}
+      <div class="video-queue-fields">
+        <input type="text" value="${escapeHtml(item.title)}" aria-label="Título do vídeo ${index + 1}" placeholder="Título do vídeo" data-queue-title="${index}">
+        <div class="video-queue-meta">
+          <span class="${metaInfo.warn ? "video-queue-warn" : ""}">${escapeHtml(metaInfo.text)}</span>
+          <button type="button" class="text-btn" data-queue-remove="${index}">Remover</button>
+        </div>
+      </div>
+    `;
+
+    const titleInput = row.querySelector(`[data-queue-title="${index}"]`);
+    titleInput.addEventListener("input", () => {
+      item.title = titleInput.value;
+      item.manualTitle = titleInput.value.trim() !== "";
+    });
+
+    row.querySelector(`[data-queue-remove="${index}"]`).addEventListener("click", () => {
+      onRemove(index);
+    });
+
+    listEl.appendChild(row);
+  });
+}
+
+function renderVideoFileQueue() {
+  applyBaseTitleToQueue(state.videoFiles, dom.videoTitle.value.trim(), (item) =>
+    formatFilenameAsTitle(item.file.name)
+  );
+  dom.videoFileName.innerHTML = state.videoFiles.length
+    ? `<strong>${state.videoFiles.length} vídeo(s) na fila</strong> (arraste mais se desejar)`
+    : "<strong>Arraste um ou vários vídeos aqui</strong> ou toque para escolher";
+
+  renderVideoQueueRows({
+    wrapEl: dom.videoQueueWrap,
+    summaryEl: dom.videoQueueSummary,
+    listEl: dom.videoQueueList,
+    items: state.videoFiles,
+    summaryText: `${state.videoFiles.length} vídeo(s) pronto(s) para envio`,
+    thumbFn: null,
+    metaFn: (item) => {
+      const overFreeLimit = item.sizeMb > 100;
+      return {
+        text: overFreeLimit
+          ? `${item.file.name} (${item.sizeMb.toFixed(1)} MB · acima de 100 MB no plano grátis)`
+          : `${item.file.name} (${item.sizeMb.toFixed(1)} MB)`,
+        warn: overFreeLimit
+      };
+    },
+    onRemove: (idx) => {
+      state.videoFiles.splice(idx, 1);
+      renderVideoFileQueue();
+    }
+  });
+}
+
+function clearVideoFileQueue() {
+  state.videoFiles = [];
+  dom.videoFileInput.value = "";
+  renderVideoFileQueue();
+}
+
+function addVideosToQueue(fileList) {
+  const validVideos = Array.from(fileList).filter((file) => file.type.startsWith("video/"));
+  if (!validVideos.length) {
+    showToast("Selecione apenas arquivos de vídeo válidos.", "error");
+    return;
+  }
+
+  validVideos.forEach((file) => {
+    state.videoFiles.push({
+      file,
+      sizeMb: file.size / (1024 * 1024),
+      title: formatFilenameAsTitle(file.name),
+      manualTitle: false
+    });
+  });
+
+  dom.videoFileInput.value = "";
+  renderVideoFileQueue();
+}
+
+function syncYoutubeQueueFromTextarea() {
+  const rawTokens = dom.videoYoutubeUrls.value
+    .split(/[\s,]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const existingById = new Map(state.youtubeQueue.map((item) => [item.ytId, item]));
+  const seen = new Set();
+  const nextQueue = [];
+
+  rawTokens.forEach((token) => {
+    const ytId = extractYouTubeId(token);
+    if (!ytId || seen.has(ytId)) return;
+    seen.add(ytId);
+
+    const prev = existingById.get(ytId);
+    if (prev) {
+      nextQueue.push(prev);
+    } else {
+      nextQueue.push({
+        ytId,
+        url: `https://www.youtube.com/watch?v=${ytId}`,
+        fetchedTitle: "",
+        title: `Vídeo do YouTube ${nextQueue.length + 1}`,
+        manualTitle: false,
+        fetching: false
+      });
+    }
+  });
+
+  state.youtubeQueue = nextQueue;
+  renderYoutubeQueue();
+  hydrateYoutubeOembedTitles(nextQueue);
+}
+
+async function hydrateYoutubeOembedTitles(entries) {
+  const baseTitle = dom.videoTitle.value.trim();
+  const pending = entries.filter((item) => !item.fetchedTitle && !item.fetching);
+  await Promise.allSettled(
+    pending.map(async (item) => {
+      item.fetching = true;
+      try {
+        const res = await fetch(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(item.url)}&format=json`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.title) return;
+        item.fetchedTitle = String(data.title).trim();
+
+        const current = state.youtubeQueue.find((q) => q.ytId === item.ytId);
+        if (current && !current.manualTitle && !baseTitle) {
+          current.title = current.fetchedTitle;
+          const rowInput = dom.ytQueueList
+            .querySelector(`[data-yt-id="${CSS.escape(item.ytId)}"] [data-queue-title]`);
+          if (rowInput && document.activeElement !== rowInput) {
+            rowInput.value = current.fetchedTitle;
+          }
+        }
+      } catch {
+        // Mantem titulo automatico caso nao seja possivel consultar o oEmbed
+      } finally {
+        item.fetching = false;
+      }
+    })
+  );
+}
+
+function renderYoutubeQueue() {
+  applyBaseTitleToQueue(state.youtubeQueue, dom.videoTitle.value.trim(), getYoutubeDefaultTitle);
+  renderVideoQueueRows({
+    wrapEl: dom.ytQueueWrap,
+    summaryEl: dom.ytQueueSummary,
+    listEl: dom.ytQueueList,
+    items: state.youtubeQueue,
+    summaryText: `${state.youtubeQueue.length} vídeo(s) do YouTube identificado(s)`,
+    thumbFn: (item) => getYouTubeThumbnailUrl(item.ytId),
+    metaFn: (item) => ({ text: `YouTube ID: ${item.ytId}`, warn: false }),
+    onRemove: (idx) => {
+      state.youtubeQueue.splice(idx, 1);
+      dom.videoYoutubeUrls.value = state.youtubeQueue.map((item) => item.url).join("\n");
+      renderYoutubeQueue();
+    }
+  });
+}
+
+function clearYoutubeQueue() {
+  state.youtubeQueue = [];
+  dom.videoYoutubeUrls.value = "";
+  renderYoutubeQueue();
+}
+
 function setupVideoHandlers() {
   dom.sourceBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -672,129 +909,158 @@ function setupVideoHandlers() {
     dom.videoCustomCatWrap.hidden = dom.videoCategorySelect.value !== "__custom__";
   });
 
-  bindDropzone(dom.videoDropzone, dom.videoFileInput, (files) => {
-    const file = files[0];
-    if (!file) return;
-    if (!file.type.startsWith("video/")) {
-      showToast("Selecione um arquivo de vídeo válido.", "error");
-      dom.videoFileInput.value = "";
-      return;
-    }
-    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-    dom.videoFileName.textContent = `${file.name} (${sizeMb} MB)`;
+  dom.videoTitle.addEventListener("input", () => {
+    if (state.videoFiles.length) renderVideoFileQueue();
+    if (state.youtubeQueue.length) renderYoutubeQueue();
   });
 
-  dom.videoYoutubeUrl.addEventListener("input", () => {
-    const ytId = extractYouTubeId(dom.videoYoutubeUrl.value);
-    if (ytId) {
-      dom.youtubePreviewImg.src = getYouTubeThumbnailUrl(ytId);
-      dom.youtubePreview.hidden = false;
-    } else {
-      dom.youtubePreview.hidden = true;
-      dom.youtubePreviewImg.src = "";
-    }
-  });
+  bindDropzone(dom.videoDropzone, dom.videoFileInput, (files) => addVideosToQueue(files));
+  dom.clearVideoQueueBtn.addEventListener("click", clearVideoFileQueue);
+
+  dom.videoYoutubeUrls.addEventListener("input", syncYoutubeQueueFromTextarea);
+  dom.clearYtQueueBtn.addEventListener("click", clearYoutubeQueue);
 
   dom.videoUploadForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const supabase = getSupabaseClient();
     if (!supabase) return;
 
-    const title = dom.videoTitle.value.trim();
     const category = resolveCategory(dom.videoCategorySelect, dom.videoCustomCategory);
-    if (!title || !category) {
-      showToast("Preencha título e categoria do vídeo.", "error");
+    if (!category) {
+      showToast("Informe o nome da categoria do vídeo.", "error");
       return;
     }
 
     if (state.videoSource === "youtube") {
-      await handleYoutubePublish(supabase, title, category);
+      await handleYoutubeBatchPublish(supabase, category);
     } else {
-      await handleCloudinaryVideoPublish(supabase, title, category);
+      await handleCloudinaryVideoBatchPublish(supabase, category);
     }
   });
 }
 
-async function handleYoutubePublish(supabase, title, category) {
-  const ytId = extractYouTubeId(dom.videoYoutubeUrl.value.trim());
-  if (!ytId) {
-    showToast("Link do YouTube inválido.", "error");
+async function handleYoutubeBatchPublish(supabase, category) {
+  syncYoutubeQueueFromTextarea();
+  if (!state.youtubeQueue.length) {
+    showToast("Cole ao menos um link válido do YouTube.", "error");
     return;
   }
 
   dom.videoSubmitBtn.disabled = true;
   dom.videoSubmitBtn.textContent = "Publicando...";
-
-  const { error } = await supabase.from("videos").insert([
-    {
-      titulo: title,
-      categoria: category,
-      origem: "youtube",
-      url: `https://www.youtube.com/watch?v=${ytId}`,
-      youtube_id: ytId
-    }
-  ]);
-
-  dom.videoSubmitBtn.disabled = false;
-  dom.videoSubmitBtn.textContent = "Publicar Vídeo";
-
-  if (error) {
-    showToast(`Erro ao cadastrar vídeo: ${error.message}`, "error");
-    return;
-  }
-
-  showToast("Vídeo do YouTube publicado.", "success");
-  dom.videoUploadForm.reset();
-  dom.youtubePreview.hidden = true;
-  loadAdminVideos();
-}
-
-async function handleCloudinaryVideoPublish(supabase, title, category) {
-  if (!isCloudinaryConfigured()) {
-    showToast("Preencha CLOUDINARY_CLOUD_NAME e CLOUDINARY_UPLOAD_PRESET no config.js.", "error");
-    return;
-  }
-
-  const file = dom.videoFileInput.files?.[0];
-  if (!file) {
-    showToast("Selecione um arquivo de vídeo para enviar.", "error");
-    return;
-  }
-
-  dom.videoSubmitBtn.disabled = true;
   dom.videoProgressWrap.hidden = false;
-  const totalMb = (file.size / (1024 * 1024)).toFixed(1);
 
-  try {
-    const result = await uploadToCloudinary(file, "video", (pct, loaded) => {
-      const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
-      dom.videoProgressText.textContent = `Enviando vídeo (${loadedMb} MB de ${totalMb} MB)...`;
-      dom.videoProgressPct.textContent = `${pct}%`;
-      dom.videoProgressBar.style.width = `${pct}%`;
-    });
+  const total = state.youtubeQueue.length;
+  const failed = [];
+  let successCount = 0;
 
+  for (let i = 0; i < total; i += 1) {
+    const item = state.youtubeQueue[i];
+    const pct = Math.round(((i + 1) / total) * 100);
+    dom.videoProgressText.textContent = `Publicando link ${i + 1} de ${total}...`;
+    dom.videoProgressPct.textContent = `${pct}%`;
+    dom.videoProgressBar.style.width = `${pct}%`;
+
+    const title = item.title.trim() || getYoutubeDefaultTitle(item, i);
     const { error } = await supabase.from("videos").insert([
       {
         titulo: title,
         categoria: category,
-        origem: "cloudinary",
-        url: result.secure_url,
-        public_id: result.public_id || ""
+        origem: "youtube",
+        url: item.url,
+        youtube_id: item.ytId
       }
     ]);
-    if (error) throw error;
 
-    showToast("Vídeo enviado e publicado.", "success");
-    dom.videoUploadForm.reset();
-    dom.videoFileName.textContent = "Arraste o vídeo aqui ou toque para escolher";
-    loadAdminVideos();
-  } catch (err) {
-    showToast(`Falha no upload do vídeo: ${err.message}`, "error");
-  } finally {
-    dom.videoSubmitBtn.disabled = false;
-    dom.videoProgressWrap.hidden = true;
-    dom.videoProgressBar.style.width = "0%";
+    if (error) {
+      failed.push(item);
+      showToast(`Erro no link ${item.ytId}: ${error.message}`, "error");
+    } else {
+      successCount += 1;
+    }
   }
+
+  dom.videoSubmitBtn.disabled = false;
+  dom.videoSubmitBtn.textContent = "Publicar Vídeos";
+  dom.videoProgressWrap.hidden = true;
+  dom.videoProgressBar.style.width = "0%";
+
+  if (successCount > 0) {
+    showToast(`${successCount} vídeo(s) do YouTube publicado(s)!`, "success");
+    loadAdminVideos();
+  }
+
+  state.youtubeQueue = failed;
+  dom.videoYoutubeUrls.value = failed.map((item) => item.url).join("\n");
+  if (!failed.length) dom.videoTitle.value = "";
+  renderYoutubeQueue();
+}
+
+async function handleCloudinaryVideoBatchPublish(supabase, category) {
+  if (!isCloudinaryConfigured()) {
+    showToast("Preencha CLOUDINARY_CLOUD_NAME e CLOUDINARY_UPLOAD_PRESET no config.js.", "error");
+    return;
+  }
+  if (!state.videoFiles.length) {
+    showToast("Selecione ao menos um arquivo de vídeo para enviar.", "error");
+    return;
+  }
+
+  dom.videoSubmitBtn.disabled = true;
+  dom.videoSubmitBtn.textContent = "Enviando...";
+  dom.videoProgressWrap.hidden = false;
+
+  const total = state.videoFiles.length;
+  const failed = [];
+  let successCount = 0;
+
+  for (let i = 0; i < total; i += 1) {
+    const item = state.videoFiles[i];
+    const totalMb = item.sizeMb.toFixed(1);
+    const title = item.title.trim() || formatFilenameAsTitle(item.file.name);
+
+    try {
+      const result = await uploadToCloudinary(item.file, "video", (pct, loaded) => {
+        const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+        const overall = Math.round(((i + pct / 100) / total) * 100);
+        dom.videoProgressText.textContent = `Vídeo ${i + 1} de ${total} (${loadedMb} / ${totalMb} MB)...`;
+        dom.videoProgressPct.textContent = `${overall}%`;
+        dom.videoProgressBar.style.width = `${overall}%`;
+      });
+
+      const { error } = await supabase.from("videos").insert([
+        {
+          titulo: title,
+          categoria: category,
+          origem: "cloudinary",
+          url: result.secure_url,
+          public_id: result.public_id || ""
+        }
+      ]);
+      if (error) throw error;
+      successCount += 1;
+    } catch (err) {
+      failed.push(item);
+      showToast(`Falha em "${item.file.name}": ${err.message}`, "error");
+    }
+  }
+
+  dom.videoSubmitBtn.disabled = false;
+  dom.videoSubmitBtn.textContent = "Publicar Vídeos";
+  dom.videoProgressWrap.hidden = true;
+  dom.videoProgressBar.style.width = "0%";
+
+  if (successCount > 0) {
+    showToast(`${successCount} vídeo(s) enviado(s) e publicado(s)!`, "success");
+    loadAdminVideos();
+  }
+
+  state.videoFiles = failed;
+  if (!failed.length) {
+    dom.videoFileInput.value = "";
+    dom.videoTitle.value = "";
+  }
+  renderVideoFileQueue();
 }
 
 async function loadAdminVideos() {
