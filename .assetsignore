@@ -9,6 +9,7 @@
 .DS_Store
 .npmrc
 /_worker.js
+/worker.js
 /_routes.json
 /functions
 /_redirects

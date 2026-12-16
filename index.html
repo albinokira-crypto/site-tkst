@@ -15,8 +15,8 @@
   <link rel="icon" type="image/png" href="./assets/images/favicon.png">
   <link rel="preload" as="image" href="./assets/images/hero-dojo.jpg" fetchpriority="high">
 
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261215d">
-  <link rel="stylesheet" href="./assets/css/main.css?v=20261215d">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261215e">
+  <link rel="stylesheet" href="./assets/css/main.css?v=20261215e">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -177,28 +177,34 @@
           </div>
         </div>
 
-        <aside class="sponsor-card" aria-label="Resumo institucional TKST">
-          <div class="sponsor-card-beam" aria-hidden="true"></div>
-          <img
-            id="sponsorLogoImg"
-            src="./assets/images/logo-tkst.png"
-            alt="Emblema TKST"
-            width="74"
-            height="74"
-            decoding="async"
-            class="sponsor-crest"
-          >
-          <h2 id="sobreTituloCard">Tradição, Disciplina e Credibilidade</h2>
-          <p id="sobreTextoCard">
-            A Associação Tradicional Karatê-Dô Shotokan Tsuyoi (TKST) atua na formação técnica e humana de crianças, jovens e adultos, representando o Karatê Shotokan com seriedade em exames, seminários e competições oficiais.
-          </p>
-          <div class="sponsor-meta">
-            <span id="sponsorCnpj">CNPJ 48.028.952/0001-40</span>
-            <span id="sponsorFiliacao">Filiado à LBLA</span>
+        <aside class="ranking-card" aria-label="Ranking do Simulado TKST Alunos">
+          <div class="ranking-card-beam" aria-hidden="true"></div>
+          <div class="ranking-card-head">
+            <div>
+              <span class="ranking-card-eyebrow">TKST Alunos · Tempo Real</span>
+              <h2>Ranking do Simulado</h2>
+            </div>
+            <div class="ranking-card-head-actions">
+              <span id="rankingStatusBadge" class="ranking-status-badge">Oficial</span>
+              <button type="button" id="rankingRefreshBtn" class="ranking-refresh-btn" aria-label="Atualizar ranking do simulado">
+                Atualizar
+              </button>
+            </div>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm btn-full" data-tab-trigger="patrocinador">
-            Área do Patrocinador
-          </button>
+
+          <p class="ranking-card-sub">
+            Classificação geral dos alunos Kyus (faixa branca à marrom) nas provas do aplicativo.
+          </p>
+
+          <div id="homeRankingList" class="ranking-home-list" aria-live="polite">
+            <div class="skeleton-box skeleton-rank" aria-hidden="true"></div>
+            <div class="skeleton-box skeleton-rank" aria-hidden="true"></div>
+            <div class="skeleton-box skeleton-rank" aria-hidden="true"></div>
+          </div>
+
+          <div class="ranking-card-foot">
+            <span id="rankingMetaText">Carregando classificação...</span>
+          </div>
         </aside>
       </div>
     </section>
@@ -469,6 +475,6 @@
 
   <div id="publicToastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/site.js?v=20261215d"></script>
+  <script type="module" src="./assets/js/site.js?v=20261215e"></script>
 </body>
 </html>

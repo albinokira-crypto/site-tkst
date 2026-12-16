@@ -134,11 +134,10 @@ const dom = {
   heroQuote: document.getElementById("heroQuote"),
   heroWhatsappBtn: document.getElementById("heroWhatsappBtn"),
   heroCtaLabel: document.getElementById("heroCtaLabel"),
-  sponsorLogoImg: document.getElementById("sponsorLogoImg"),
-  sobreTituloCard: document.getElementById("sobreTituloCard"),
-  sobreTextoCard: document.getElementById("sobreTextoCard"),
-  sponsorCnpj: document.getElementById("sponsorCnpj"),
-  sponsorFiliacao: document.getElementById("sponsorFiliacao"),
+  homeRankingList: document.getElementById("homeRankingList"),
+  rankingStatusBadge: document.getElementById("rankingStatusBadge"),
+  rankingMetaText: document.getElementById("rankingMetaText"),
+  rankingRefreshBtn: document.getElementById("rankingRefreshBtn"),
   setupNotice: document.getElementById("setupNotice"),
   setupNoticeClose: document.getElementById("setupNoticeClose"),
 
@@ -209,6 +208,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
+  setupHomeRanking();
   state.siteInfo = getDefaultSiteContent();
   hydrateSiteContent(state.siteInfo);
 
@@ -312,11 +312,99 @@ function applyTabBackground(tabName) {
   });
 }
 
+// ============================================================================
+// Ranking do Simulado (Integrado ao TKST Alunos via /api/ranking)
+// ============================================================================
+
+function setupHomeRanking() {
+  if (!dom.homeRankingList) return;
+  loadHomeRanking({ fresh: false });
+
+  if (dom.rankingRefreshBtn) {
+    dom.rankingRefreshBtn.addEventListener("click", () => loadHomeRanking({ fresh: true }));
+  }
+}
+
+async function loadHomeRanking({ fresh = false } = {}) {
+  if (!dom.homeRankingList) return;
+
+  if (dom.rankingRefreshBtn) {
+    dom.rankingRefreshBtn.disabled = true;
+    dom.rankingRefreshBtn.textContent = "...";
+  }
+
+  try {
+    const endpoint = fresh ? "/api/ranking?fresh=1" : "/api/ranking";
+    const res = await fetch(endpoint, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data?.ok) throw new Error(data?.error || "Falha ao carregar ranking");
+    renderHomeRanking(data);
+  } catch {
+    if (dom.rankingMetaText) {
+      dom.rankingMetaText.textContent = "Ranking indisponível no momento.";
+    }
+    dom.homeRankingList.innerHTML =
+      '<div class="ranking-empty">Não foi possível sincronizar o ranking do simulado agora.</div>';
+  } finally {
+    if (dom.rankingRefreshBtn) {
+      dom.rankingRefreshBtn.disabled = false;
+      dom.rankingRefreshBtn.textContent = "Atualizar";
+    }
+  }
+}
+
+function renderHomeRanking(data) {
+  const top10 = Array.isArray(data.top10) ? data.top10 : [];
+  const paused = Boolean(data.rankingPaused);
+
+  if (dom.rankingStatusBadge) {
+    dom.rankingStatusBadge.textContent = paused ? "Pausado" : "Oficial";
+    dom.rankingStatusBadge.classList.toggle("is-paused", paused);
+  }
+
+  if (dom.rankingMetaText) {
+    const total = Number(data.totalRanked || top10.length);
+    dom.rankingMetaText.textContent = total > 0
+      ? `${total} aluno(s) pontuando no ranking geral · TKST Alunos`
+      : "Aguardando primeiras notas do ciclo atual · TKST Alunos";
+  }
+
+  if (!top10.length) {
+    dom.homeRankingList.innerHTML =
+      '<div class="ranking-empty">Nenhum aluno classificado no ranking ainda.</div>';
+    return;
+  }
+
+  dom.homeRankingList.innerHTML = top10
+    .map((item, idx) => {
+      const rank = item.rank || idx + 1;
+      const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `${rank}º`;
+      const topClass = rank <= 3 ? `is-top-${rank}` : "";
+      const metaLine = [item.belt, item.dojo].filter(Boolean).join(" · ");
+      const pts = Number(item.points || 0);
+      const ptsText = `${pts > 0 ? "+" : ""}${pts} pts`;
+
+      return `
+        <div class="ranking-row ${topClass}">
+          <div class="ranking-row-left">
+            <span class="ranking-pos" aria-hidden="true">${medal}</span>
+            <div class="ranking-info">
+              <span class="ranking-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
+              <span class="ranking-details">${escapeHtml(metaLine)}</span>
+            </div>
+          </div>
+          <span class="ranking-pts">${escapeHtml(ptsText)}</span>
+        </div>
+      `;
+    })
+    .join("");
+}
+
 function hydrateSiteContent(info) {
   const logoSrc = resolveEditableImageUrl(info.logoUrl, "./assets/images/logo-tkst.png", "f_auto,q_auto,w_480");
 
   if (dom.brandLogoImg) dom.brandLogoImg.src = logoSrc;
-  if (dom.sponsorLogoImg) dom.sponsorLogoImg.src = logoSrc;
   preloadTabBackgrounds(info);
   applyTabBackground(state.activeTab);
 
@@ -338,11 +426,6 @@ function hydrateSiteContent(info) {
   if (dom.heroTitle) dom.heroTitle.textContent = info.heroTitulo;
   if (dom.heroQuote) dom.heroQuote.textContent = info.fraseKarate;
   if (dom.heroCtaLabel) dom.heroCtaLabel.textContent = info.heroCtaTexto || "Fale Conosco no WhatsApp";
-
-  if (dom.sobreTituloCard) dom.sobreTituloCard.textContent = info.sobreTitulo;
-  if (dom.sobreTextoCard) dom.sobreTextoCard.textContent = info.sobreTexto;
-  if (dom.sponsorCnpj) dom.sponsorCnpj.textContent = info.cnpj ? `CNPJ ${info.cnpj}` : "";
-  if (dom.sponsorFiliacao) dom.sponsorFiliacao.textContent = info.subtitulo || "";
 
   // Titulos e subtitulos das abas
   if (dom.eventosViewTitle) dom.eventosViewTitle.textContent = info.eventosTitulo || "Calendário de Eventos";
