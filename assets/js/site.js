@@ -326,6 +326,12 @@ function setupHomeRanking() {
     }
   });
 
+  window.addEventListener("pageshow", () => {
+    if (state.activeTab === "inicio" && Date.now() - state.lastRankingFetchAt > 3000) {
+      loadHomeRanking();
+    }
+  });
+
   window.setInterval(() => {
     if (!document.hidden && state.activeTab === "inicio") {
       loadHomeRanking();

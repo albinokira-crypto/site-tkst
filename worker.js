@@ -297,7 +297,14 @@ function computeKyuRanking({
       });
 
       if (matchIdx === -1) {
-        uniqueScores.push({ score, total, _t: itemTime, id: item.id });
+        uniqueScores.push({
+          score,
+          total,
+          _t: itemTime,
+          id: item.id,
+          beltLevel: item.beltLevel,
+          beltKyu: item.beltKyu
+        });
       }
     });
 
