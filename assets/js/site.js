@@ -339,7 +339,7 @@ function setupHomeRanking() {
   }, 60000);
 }
 
-const RANKING_CACHE_KEY = "tkst_home_ranking_cache_v1";
+const RANKING_CACHE_KEY = "tkst_home_ranking_cache_v2";
 const RANKING_FALLBACK_ENDPOINT = "https://site-tkst.albino-kira.workers.dev/api/ranking";
 
 async function fetchRankingPayload() {
@@ -438,8 +438,9 @@ function renderHomeRanking(data) {
       const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `${rank}º`;
       const topClass = rank <= 3 ? `is-top-${rank}` : "";
       const metaLine = [item.belt, item.dojo].filter(Boolean).join(" · ");
-      const pts = Number(item.points || 0);
-      const ptsText = `${pts > 0 ? "+" : ""}${pts} pts`;
+      const pts = Math.round(Number(item.points || 0) * 100) / 100;
+      const ptsFormatted = String(pts).replace(".", ",");
+      const ptsText = `${pts > 0 ? "+" : ""}${ptsFormatted} pts`;
 
       return `
         <div class="ranking-row ${topClass}">

@@ -29,6 +29,48 @@ function normalizeName(val) {
     .trim();
 }
 
+function roundRankingPoints(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 100) / 100;
+}
+
+function resolveKyuRankOrder(belt, kyu) {
+  if (kyu !== undefined && kyu !== null && String(kyu).trim() !== "") {
+    const kStr = String(kyu).toLowerCase().trim();
+    if (kStr === "all" || kStr === "geral") return null;
+    const n = parseInt(kStr, 10);
+    if (!Number.isNaN(n)) return n;
+  }
+  const s = String(belt || "").toLowerCase();
+  if (!s || s === "all" || s === "geral" || s.includes("simulado geral")) return null;
+  const kyuMatch = s.match(/([1-7])\s*[ºo°]?\s*kyu/i);
+  if (kyuMatch) return parseInt(kyuMatch[1], 10);
+  const paraMatch = s.match(/para\s+(branca|amarela|vermelha|laranja|verde|roxa|marrom|preta)/i);
+  const target = paraMatch ? paraMatch[1] : s;
+  if (target.includes("branca")) return 7;
+  if (target.includes("amarela")) return 6;
+  if (target.includes("vermelha")) return 5;
+  if (target.includes("laranja")) return 4;
+  if (target.includes("verde")) return 3;
+  if (target.includes("roxa")) return 2;
+  if (target.includes("marrom")) return 1;
+  if (s.includes("sandan") || s.includes("3º dan") || s.includes("3 dan")) return -2;
+  if (s.includes("nidan") || s.includes("2º dan") || s.includes("2 dan")) return -1;
+  if (s.includes("preta") || s.includes("shodan") || s.includes("dan")) return 0;
+  return null;
+}
+
+function getRankingAttemptWeight(studentBelt, studentKyu, attemptBelt, attemptKyu) {
+  const studentOrder = resolveKyuRankOrder(studentBelt, studentKyu);
+  const attemptOrder = resolveKyuRankOrder(attemptBelt, attemptKyu);
+  if (studentOrder === null || attemptOrder === null) return 1;
+  const diff = attemptOrder - studentOrder;
+  if (diff <= 0) return 1;
+  if (diff === 1) return 0.5;
+  return 0.25;
+}
+
 function normalizeBelt(belt, kyu) {
   if (kyu !== undefined && kyu !== null && String(kyu).trim() !== "") {
     const kStr = String(kyu).toLowerCase().trim();
@@ -326,7 +368,14 @@ function computeKyuRanking({
       if (rankingResetTime > 0 && item._t <= rankingResetTime) return;
       if (rankingPaused && rankingPausedTime > 0 && item._t > rankingPausedTime) return;
       const wrong = Math.max(0, item.total - item.score);
-      totalCorrect += item.score;
+      const weight = getRankingAttemptWeight(
+        student.currentBelt,
+        student.currentKyu,
+        item.beltLevel || item.beltKyu,
+        item.beltKyu
+      );
+      const weightedCorrect = roundRankingPoints(item.score * weight);
+      totalCorrect = roundRankingPoints(totalCorrect + weightedCorrect);
       totalWrong += wrong;
       testsTaken += 1;
     });
@@ -335,7 +384,7 @@ function computeKyuRanking({
       name: student.fullName,
       belt: student.currentBelt || "Faixa Branca",
       dojo: student.dojo || "TKST",
-      points: totalCorrect - totalWrong,
+      points: roundRankingPoints(totalCorrect - totalWrong),
       correct: totalCorrect,
       wrong: totalWrong,
       testsTaken
@@ -394,8 +443,8 @@ async function handleRankingApi(request, ctx) {
   let backupCacheKey = null;
   try {
     cache = caches.default;
-    freshCacheKey = new Request(`${url.origin}/__ranking_fresh_v1`, { method: "GET" });
-    backupCacheKey = new Request(`${url.origin}/__ranking_backup_v1`, { method: "GET" });
+    freshCacheKey = new Request(`${url.origin}/__ranking_fresh_v2`, { method: "GET" });
+    backupCacheKey = new Request(`${url.origin}/__ranking_backup_v2`, { method: "GET" });
     const cachedFresh = await cache.match(freshCacheKey);
     if (cachedFresh) {
       return new Response(cachedFresh.body, {
