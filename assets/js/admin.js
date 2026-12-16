@@ -1532,7 +1532,7 @@ function renderSponsorLogosGrid(gridEl, logos, options = {}) {
         <img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(logo.nome || `Logomarca ${idx + 1}`)}" loading="lazy">
       </div>
       <div class="sponsor-logo-admin-fields">
-        <input type="text" placeholder="Nome da empresa (opcional)" value="${escapeHtml(logo.nome || "")}" data-logo-nome aria-label="Nome da empresa da logomarca ${idx + 1}">
+        <input type="text" placeholder="Nome do patrocinador (exibido abaixo da logo)" value="${escapeHtml(logo.nome || "")}" data-logo-nome aria-label="Nome do patrocinador da logomarca ${idx + 1}">
         <input type="url" placeholder="Link ao clicar (opcional: https://...)" value="${escapeHtml(logo.link || "")}" data-logo-link aria-label="Link opcional da logomarca ${idx + 1}">
         ${moveOptionsHtml}
       </div>

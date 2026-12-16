@@ -636,12 +636,18 @@ function buildSponsorLogosGridHtml(logos) {
   const cards = logos
     .map((logo, idx) => {
       const imgUrl = resolveEditableImageUrl(logo.url, logo.url, "f_auto,q_auto,w_600,c_limit");
-      const altText = logo.nome || `Patrocinador oficial ${idx + 1} TKST`;
-      const inner = `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(altText)}" loading="lazy" decoding="async">`;
+      const sponsorName = (logo.nome || "").trim();
+      const altText = sponsorName || `Patrocinador oficial ${idx + 1} TKST`;
+      const content = `
+        <div class="sponsor-logo-card">
+          <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(altText)}" loading="lazy" decoding="async">
+        </div>
+        ${sponsorName ? `<span class="sponsor-logo-name">${escapeHtml(sponsorName)}</span>` : ""}
+      `;
       if (logo.link) {
-        return `<a class="sponsor-logo-card sponsor-logo-link" href="${escapeHtml(logo.link)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(altText)}">${inner}</a>`;
+        return `<a class="sponsor-logo-item sponsor-logo-link" href="${escapeHtml(logo.link)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(altText)}">${content}</a>`;
       }
-      return `<div class="sponsor-logo-card">${inner}</div>`;
+      return `<div class="sponsor-logo-item">${content}</div>`;
     })
     .join("");
 

@@ -1595,15 +1595,24 @@ button {
 .sponsor-logos-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px 12px;
+  align-items: start;
   width: 100%;
 }
 
 @media (min-width: 680px) {
   .sponsor-logos-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 18px;
+    gap: 20px 18px;
   }
+}
+
+.sponsor-logo-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  min-width: 0;
 }
 
 .sponsor-logo-card {
@@ -1625,19 +1634,37 @@ button {
     box-shadow var(--duration-fast) ease;
 }
 
-.sponsor-logo-link {
-  text-decoration: none;
+.sponsor-logo-name {
+  display: block;
+  padding: 0 4px;
+  text-align: center;
+  font-size: clamp(0.82rem, 1.25vw, 0.92rem);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  transition: color var(--duration-fast) ease;
 }
 
-.sponsor-logo-link:hover {
+.sponsor-logo-link {
+  text-decoration: none;
+  color: inherit;
+  border-radius: var(--radius-sm);
+}
+
+.sponsor-logo-link:hover .sponsor-logo-card {
   transform: translateY(-2px);
   border-color: var(--color-primary);
   box-shadow: 0 12px 26px rgba(225, 29, 46, 0.22);
 }
 
+.sponsor-logo-link:hover .sponsor-logo-name {
+  color: #ffffff;
+}
+
 .sponsor-logo-link:focus-visible {
   outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  outline-offset: 4px;
 }
 
 .sponsor-logo-card img {
