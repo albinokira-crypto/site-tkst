@@ -57,7 +57,6 @@ function isKyuCandidate(belt, kyu, _role, username) {
 async function fetchSyncNode(nodePath) {
   const res = await fetch(`${TKST_ALUNOS_SYNC_BASE}/${nodePath}?ts=${Date.now()}`, {
     cache: "no-store",
-    cf: { cacheTtl: 0 },
     headers: {
       "User-Agent": "TKST-Site-Worker/1.0",
       "Accept": "application/json"
