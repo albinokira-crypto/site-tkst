@@ -134,10 +134,12 @@ textarea {
 
 .admin-header-inner {
   min-height: 68px;
+  padding-block: 8px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
 }
 
 .admin-brand {
@@ -162,6 +164,7 @@ textarea {
 
 .admin-header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }

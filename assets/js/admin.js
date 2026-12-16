@@ -50,6 +50,7 @@ const dom = {
   loginSubmitBtn: document.getElementById("loginSubmitBtn"),
 
   adminUserMeta: document.getElementById("adminUserMeta"),
+  cmsTopSaveBtn: document.getElementById("cmsTopSaveBtn"),
   logoutBtn: document.getElementById("logoutBtn"),
   tabs: document.querySelectorAll(".admin-tab"),
   panels: document.querySelectorAll(".tab-panel"),
@@ -255,6 +256,7 @@ async function applySessionState(session) {
   if (!session?.user) {
     dom.loginView.hidden = false;
     dom.adminWorkspace.hidden = true;
+    if (dom.cmsTopSaveBtn) dom.cmsTopSaveBtn.hidden = true;
     state.events = [];
     state.photos = [];
     state.videos = [];
@@ -355,6 +357,9 @@ function activateTab(target) {
   dom.panels.forEach((panel) => {
     panel.hidden = panel.id !== `tab-${target}`;
   });
+  if (dom.cmsTopSaveBtn) {
+    dom.cmsTopSaveBtn.hidden = !(target === "personalizar" && state.role === "master");
+  }
 }
 
 // ============================================================================
