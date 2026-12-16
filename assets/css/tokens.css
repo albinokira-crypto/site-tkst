@@ -86,7 +86,7 @@
   /* Layout */
   --container-max: 1320px;
   --container-pad: clamp(16px, 3.6vw, 40px);
-  --header-height: 74px;
+  --header-height: 94px;
 
   /* Movimento */
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
