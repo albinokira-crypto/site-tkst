@@ -339,18 +339,64 @@ function setupHomeRanking() {
   }, 60000);
 }
 
+const RANKING_CACHE_KEY = "tkst_home_ranking_cache_v1";
+const RANKING_FALLBACK_ENDPOINT = "https://site-tkst.albino-kira.workers.dev/api/ranking";
+
+async function fetchRankingPayload() {
+  const ts = Date.now();
+  const isLocalHost =
+    window.location.hostname === "127.0.0.1" ||
+    window.location.hostname === "localhost" ||
+    window.location.protocol === "file:";
+  const endpoints = isLocalHost
+    ? [`/api/ranking?_=${ts}`, `${RANKING_FALLBACK_ENDPOINT}?_=${ts}`]
+    : [`/api/ranking?_=${ts}`, `/api/ranking?_=${ts + 1}`];
+
+  let lastErr = null;
+  for (let i = 0; i < endpoints.length; i += 1) {
+    try {
+      if (i > 0) {
+        await new Promise((r) => window.setTimeout(r, 450));
+      }
+      const res = await fetch(endpoints[i], { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data?.ok) throw new Error(data?.error || "Falha ao carregar ranking");
+      try {
+        localStorage.setItem(RANKING_CACHE_KEY, JSON.stringify(data));
+      } catch {
+        // Ignora indisponibilidade de storage
+      }
+      return data;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error("Ranking indisponivel");
+}
+
 async function loadHomeRanking() {
   if (!dom.homeRankingList || state.loadingRanking) return;
   state.loadingRanking = true;
   state.lastRankingFetchAt = Date.now();
 
   try {
-    const res = await fetch(`/api/ranking?_=${Date.now()}`, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (!data?.ok) throw new Error(data?.error || "Falha ao carregar ranking");
+    const data = await fetchRankingPayload();
     renderHomeRanking(data);
   } catch {
+    let cachedData = null;
+    try {
+      const raw = localStorage.getItem(RANKING_CACHE_KEY);
+      if (raw) cachedData = JSON.parse(raw);
+    } catch {
+      cachedData = null;
+    }
+
+    if (cachedData?.ok && Array.isArray(cachedData.top10) && cachedData.top10.length) {
+      renderHomeRanking({ ...cachedData, fromLocalCache: true });
+      return;
+    }
+
     if (dom.rankingMetaText) {
       dom.rankingMetaText.textContent = "Ranking indisponível no momento.";
     }
@@ -372,9 +418,11 @@ function renderHomeRanking(data) {
 
   if (dom.rankingMetaText) {
     const total = Number(data.totalRanked || top10.length);
-    const timeLabel = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const refDate = data.updatedAt ? new Date(data.updatedAt) : new Date();
+    const timeLabel = refDate.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    const statusSuffix = data.fromLocalCache || data.stale ? " (último salvo)" : "";
     dom.rankingMetaText.textContent = total > 0
-      ? `${total} aluno(s) pontuando · Atualizado às ${timeLabel} · TKST Alunos`
+      ? `${total} aluno(s) pontuando · Atualizado às ${timeLabel}${statusSuffix} · TKST Alunos`
       : `Aguardando primeiras notas · Atualizado às ${timeLabel} · TKST Alunos`;
   }
 

@@ -6,6 +6,14 @@
  */
 
 const TKST_ALUNOS_SYNC_BASE = "https://tkst-alunos.pages.dev/api/firebase/sync_state";
+const FRESH_CACHE_SECONDS = 10;
+
+function withTimeoutSignal(ms) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(ms);
+  }
+  return undefined;
+}
 
 function toList(raw) {
   if (Array.isArray(raw)) return raw;
@@ -55,15 +63,21 @@ function isKyuCandidate(belt, kyu, _role, username) {
 }
 
 async function fetchSyncNode(nodePath) {
-  const res = await fetch(`${TKST_ALUNOS_SYNC_BASE}/${nodePath}?ts=${Date.now()}`, {
-    cache: "no-store",
-    headers: {
-      "User-Agent": "TKST-Site-Worker/1.0",
-      "Accept": "application/json"
-    }
-  });
-  if (!res.ok) return null;
-  return res.json().catch(() => null);
+  try {
+    const res = await fetch(`${TKST_ALUNOS_SYNC_BASE}/${nodePath}?ts=${Date.now()}`, {
+      cache: "no-store",
+      signal: withTimeoutSignal(12000),
+      headers: {
+        "User-Agent": "TKST-Site-Worker/1.0",
+        "Accept": "application/json"
+      }
+    });
+    if (!res.ok) return { ok: false, data: null };
+    const data = await res.json().catch(() => null);
+    return { ok: true, data };
+  } catch {
+    return { ok: false, data: null };
+  }
 }
 
 function computeKyuRanking({
@@ -349,69 +363,137 @@ function computeKyuRanking({
   };
 }
 
-async function handleRankingApi() {
+function buildJsonResponse(payload, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      "X-Content-Type-Options": "nosniff",
+      ...extraHeaders
+    }
+  });
+}
+
+async function handleRankingApi(request, ctx) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, OPTIONS"
+      }
+    });
+  }
+
+  const url = new URL(request.url);
+  let cache = null;
+  let freshCacheKey = null;
+  let backupCacheKey = null;
   try {
-    const [
-      studentsRaw,
-      submissionsRaw,
-      progressRaw,
-      deletedStudentIdsRaw,
-      deletedQuizSubIdsRaw,
-      rankingResetAtRaw,
-      rankingPausedRaw,
-      rankingPausedAtRaw,
-      studentRolesRaw
-    ] = await Promise.all([
+    cache = caches.default;
+    freshCacheKey = new Request(`${url.origin}/__ranking_fresh_v1`, { method: "GET" });
+    backupCacheKey = new Request(`${url.origin}/__ranking_backup_v1`, { method: "GET" });
+    const cachedFresh = await cache.match(freshCacheKey);
+    if (cachedFresh) {
+      return new Response(cachedFresh.body, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+          "X-Content-Type-Options": "nosniff"
+        }
+      });
+    }
+  } catch {
+    cache = null;
+  }
+
+  try {
+    // Limita a <= 5 conexoes simultaneas para respeitar o limite de concorrencia do Cloudflare Workers
+    const [studentsRes, submissionsRes, progressRes, delStdRes, delSubRes] = await Promise.all([
       fetchSyncNode("students.json"),
       fetchSyncNode("quiz_submissions.json"),
       fetchSyncNode("progress.json"),
       fetchSyncNode("deletedStudentIds.json"),
-      fetchSyncNode("deletedQuizSubIds.json"),
+      fetchSyncNode("deletedQuizSubIds.json")
+    ]);
+
+    const [resetRes, pausedRes, pausedAtRes, rolesRes] = await Promise.all([
       fetchSyncNode("kyu_ranking_reset_at.json"),
       fetchSyncNode("kyu_ranking_paused.json"),
       fetchSyncNode("kyu_ranking_paused_at.json"),
       fetchSyncNode("student_roles.json")
     ]);
 
+    if (!studentsRes.ok && !submissionsRes.ok) {
+      throw new Error("Fontes principais do ranking indisponiveis.");
+    }
+
     const payload = computeKyuRanking({
-      studentsRaw,
-      submissionsRaw,
-      progressRaw,
-      deletedStudentIdsRaw,
-      deletedQuizSubIdsRaw,
-      rankingResetAtRaw,
-      rankingPausedRaw,
-      rankingPausedAtRaw,
-      studentRolesRaw
+      studentsRaw: studentsRes.data,
+      submissionsRaw: submissionsRes.data,
+      progressRaw: progressRes.data,
+      deletedStudentIdsRaw: delStdRes.data,
+      deletedQuizSubIdsRaw: delSubRes.data,
+      rankingResetAtRaw: resetRes.data,
+      rankingPausedRaw: pausedRes.data,
+      rankingPausedAtRaw: pausedAtRes.data,
+      studentRolesRaw: rolesRes.data
     });
 
-    return new Response(JSON.stringify(payload), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-        "X-Content-Type-Options": "nosniff"
-      }
-    });
-  } catch (err) {
-    return new Response(
-      JSON.stringify({ ok: false, error: err?.message || "Falha ao carregar ranking." }),
-      {
-        status: 502,
+    if (cache && freshCacheKey && backupCacheKey && ctx?.waitUntil) {
+      const freshEntry = new Response(JSON.stringify(payload), {
         headers: {
           "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "no-store"
+          "Cache-Control": `public, max-age=${FRESH_CACHE_SECONDS}`
         }
+      });
+      const backupEntry = new Response(JSON.stringify({ ...payload, stale: true }), {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, max-age=3600"
+        }
+      });
+      ctx.waitUntil(Promise.all([cache.put(freshCacheKey, freshEntry), cache.put(backupCacheKey, backupEntry)]));
+    }
+
+    return buildJsonResponse(payload, 200);
+  } catch (err) {
+    if (cache && backupCacheKey) {
+      try {
+        const backupRes = await cache.match(backupCacheKey);
+        if (backupRes) {
+          return new Response(backupRes.body, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Access-Control-Allow-Origin": "*",
+              "Cache-Control": "no-store, no-cache, must-revalidate",
+              "X-Content-Type-Options": "nosniff"
+            }
+          });
+        }
+      } catch {
+        // Ignora erro de cache e segue para fallback 502
       }
+    }
+
+    return buildJsonResponse(
+      { ok: false, error: err?.message || "Falha ao carregar ranking." },
+      502
     );
   }
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/api/ranking") {
-      return handleRankingApi();
+      return handleRankingApi(request, ctx);
     }
     return env.ASSETS.fetch(request);
   }
