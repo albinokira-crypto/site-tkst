@@ -661,6 +661,161 @@ textarea {
   cursor: pointer;
 }
 
+.sponsor-content-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sponsor-show-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.sponsor-show-toggle input {
+  width: auto;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+textarea.is-content-hidden {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+.sponsor-needs-editor-section {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sponsor-need-next-pill {
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(225, 29, 46, 0.14);
+  border: 1px solid rgba(225, 29, 46, 0.35);
+  color: var(--color-text-secondary);
+  font-size: 0.76rem;
+}
+
+.sponsor-need-next-pill strong {
+  color: #ffffff;
+}
+
+.sponsor-need-composer {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+@media (min-width: 640px) {
+  .sponsor-need-composer {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+.sponsor-needs-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-gutter: stable;
+}
+
+.sponsor-need-admin-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.sponsor-need-admin-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.sponsor-need-admin-input {
+  padding: 8px 10px;
+  font-size: 0.85rem;
+  min-height: 44px;
+}
+
+.sponsor-need-admin-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .sponsor-need-admin-row {
+    grid-template-columns: auto 1fr;
+  }
+  .sponsor-need-admin-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+.sponsor-extra-details {
+  margin-top: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.02);
+  padding: 10px 12px;
+}
+
+.sponsor-extra-details summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  list-style: none;
+}
+
+.sponsor-extra-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.sponsor-extra-details[open] summary {
+  color: var(--color-text);
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sponsor-extra-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .sponsor-logos-editor-section {
   margin-top: 6px;
   padding-top: 14px;
@@ -1183,6 +1338,7 @@ textarea {
 .queue-thumbs,
 .video-queue-list,
 .sponsor-logos-admin-grid,
+.sponsor-needs-admin-list,
 #adminPhotosList,
 #adminVideosList,
 #adminEventsList {
@@ -1193,6 +1349,7 @@ textarea {
 .queue-thumbs::-webkit-scrollbar,
 .video-queue-list::-webkit-scrollbar,
 .sponsor-logos-admin-grid::-webkit-scrollbar,
+.sponsor-needs-admin-list::-webkit-scrollbar,
 #adminPhotosList::-webkit-scrollbar,
 #adminVideosList::-webkit-scrollbar,
 #adminEventsList::-webkit-scrollbar {
@@ -1203,6 +1360,7 @@ textarea {
 .queue-thumbs::-webkit-scrollbar-thumb,
 .video-queue-list::-webkit-scrollbar-thumb,
 .sponsor-logos-admin-grid::-webkit-scrollbar-thumb,
+.sponsor-needs-admin-list::-webkit-scrollbar-thumb,
 #adminPhotosList::-webkit-scrollbar-thumb,
 #adminVideosList::-webkit-scrollbar-thumb,
 #adminEventsList::-webkit-scrollbar-thumb {
@@ -1213,6 +1371,7 @@ textarea {
 .queue-thumbs::-webkit-scrollbar-track,
 .video-queue-list::-webkit-scrollbar-track,
 .sponsor-logos-admin-grid::-webkit-scrollbar-track,
+.sponsor-needs-admin-list::-webkit-scrollbar-track,
 #adminPhotosList::-webkit-scrollbar-track,
 #adminVideosList::-webkit-scrollbar-track,
 #adminEventsList::-webkit-scrollbar-track {

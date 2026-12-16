@@ -15,8 +15,9 @@ import {
 import {
   getDefaultSiteContent,
   loadSiteContent,
-  normalizeSponsorLogos
-} from "./site-content.js?v=20261216f";
+  normalizeSponsorLogos,
+  normalizeSponsorNeeds
+} from "./site-content.js?v=20261216h";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -1454,12 +1455,25 @@ function getSponsorSubtabLabel(subaba, idx) {
   return String(subaba?.nome || "").trim() || `Sub-aba ${idx + 1}`;
 }
 
+function collectSponsorNeedsFromList(listEl) {
+  if (!listEl) return [];
+  return Array.from(listEl.querySelectorAll("[data-need-row]"))
+    .map((rowEl) => {
+      const descricao = rowEl.querySelector("[data-need-text]")?.value.trim() || "";
+      if (!descricao) return null;
+      return { descricao };
+    })
+    .filter(Boolean);
+}
+
 function refreshSponsorEditorBadges() {
   const navBtns = dom.cmsSponsorTabsEditor.querySelectorAll("[data-admin-sponsor-tab]");
   const cards = dom.cmsSponsorTabsEditor.querySelectorAll("[data-sponsor-card-idx]");
   cards.forEach((card, idx) => {
     const subName = card.querySelector("[data-sponsor-nome]")?.value.trim() || `Sub-aba ${idx + 1}`;
     const logoCount = card.querySelectorAll("[data-logo-card]").length;
+    const needCount = card.querySelectorAll("[data-need-row]").length;
+    const totalCount = logoCount + needCount;
     const active = idx === state.activeAdminSponsorIdx;
     card.hidden = !active;
 
@@ -1471,6 +1485,24 @@ function refreshSponsorEditorBadges() {
       logosHeading.textContent = `Logotipos exibidos na sub-aba "${subName}" (4 por linha no site)`;
     }
 
+    const nextNeedNumEl = card.querySelector("[data-need-next-num]");
+    if (nextNeedNumEl) {
+      nextNeedNumEl.textContent = `#${needCount + 1}`;
+    }
+
+    const showConteudoToggle = card.querySelector("[data-sponsor-show-conteudo]");
+    const conteudoArea = card.querySelector("[data-sponsor-conteudo]");
+    const showHintEl = card.querySelector("[data-sponsor-show-hint]");
+    if (showConteudoToggle && conteudoArea) {
+      const visible = showConteudoToggle.checked;
+      conteudoArea.classList.toggle("is-content-hidden", !visible);
+      if (showHintEl) {
+        showHintEl.textContent = visible
+          ? "Texto visível no site público."
+          : "Texto oculto no site público (salvo apenas como rascunho).";
+      }
+    }
+
     const navBtn = navBtns[idx];
     if (navBtn) {
       navBtn.classList.toggle("is-active", active);
@@ -1479,11 +1511,62 @@ function refreshSponsorEditorBadges() {
       const countEl = navBtn.querySelector("[data-nav-count]");
       if (textEl) textEl.textContent = subName;
       if (countEl) {
-        countEl.textContent = `${logoCount}`;
-        countEl.classList.toggle("has-items", logoCount > 0);
+        countEl.textContent = `${totalCount}`;
+        countEl.classList.toggle("has-items", totalCount > 0);
+        navBtn.title = `${logoCount} logomarca(s) · ${needCount} item(ns)`;
       }
     }
   });
+}
+
+function renderSponsorNeedsList(listEl, necessidades) {
+  if (!listEl) return;
+  const list = normalizeSponsorNeeds(necessidades);
+  listEl.replaceChildren();
+
+  if (!list.length) {
+    listEl.innerHTML =
+      '<div class="admin-empty sponsor-needs-empty">Nenhum item cadastrado ainda. Descreva acima o que o dojo precisa e clique em "+ Adicionar Item".</div>';
+    refreshSponsorEditorBadges();
+    return;
+  }
+
+  list.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = "sponsor-need-admin-row";
+    row.dataset.needRow = "1";
+    row.innerHTML = `
+      <span class="sponsor-need-admin-num" title="Item número ${idx + 1}">${idx + 1}</span>
+      <textarea class="sponsor-need-admin-input" rows="2" placeholder="Descreva este item..." data-need-text aria-label="Descrição do item ${idx + 1}">${escapeHtml(item.descricao)}</textarea>
+      <div class="sponsor-need-admin-actions">
+        <button type="button" class="icon-mini-btn" data-move-need="${idx}" data-dir="-1" aria-label="Subir item ${idx + 1}" ${idx === 0 ? "disabled" : ""}>&#8593;</button>
+        <button type="button" class="icon-mini-btn" data-move-need="${idx}" data-dir="1" aria-label="Descer item ${idx + 1}" ${idx === list.length - 1 ? "disabled" : ""}>&#8595;</button>
+        <button type="button" class="text-btn" data-remove-need="${idx}">Remover</button>
+      </div>
+    `;
+    listEl.appendChild(row);
+  });
+
+  listEl.querySelectorAll("[data-move-need]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.moveNeed);
+      const targetIdx = idx + Number(btn.dataset.dir);
+      const current = collectSponsorNeedsFromList(listEl);
+      if (targetIdx < 0 || targetIdx >= current.length) return;
+      [current[idx], current[targetIdx]] = [current[targetIdx], current[idx]];
+      renderSponsorNeedsList(listEl, current);
+    });
+  });
+
+  listEl.querySelectorAll("[data-remove-need]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const current = collectSponsorNeedsFromList(listEl);
+      current.splice(Number(btn.dataset.removeNeed), 1);
+      renderSponsorNeedsList(listEl, current);
+    });
+  });
+
+  refreshSponsorEditorBadges();
 }
 
 function renderSponsorLogosGrid(gridEl, logos, options = {}) {
@@ -1697,37 +1780,57 @@ function renderCmsSponsorTabsEditor(subabas) {
   subabas.forEach((item, index) => {
     const imgUrl = sanitizeUrl(item.imagemUrl || "", "");
     const tabLabel = getSponsorSubtabLabel(item, index);
-    const card = document.createElement("div");
-    card.className = "editor-card";
-    card.dataset.sponsorId = item.id || slugifySponsorId(item.nome, index);
-    card.dataset.sponsorCardIdx = String(index);
-    card.hidden = index !== state.activeAdminSponsorIdx;
-    card.innerHTML = `
-      <div class="editor-card-top">
-        <span data-sponsor-card-label>Sub-aba ${index + 1} | ${escapeHtml(tabLabel)}</span>
-        <div class="sponsor-card-actions">
-          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="-1" aria-label="Mover sub-aba ${index + 1} para trás na ordem" ${index === 0 ? "disabled" : ""}>&#8592;</button>
-          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="1" aria-label="Mover sub-aba ${index + 1} para frente na ordem" ${index === subabas.length - 1 ? "disabled" : ""}>&#8594;</button>
-          <button type="button" class="text-btn" data-remove-sponsor="${index}">Remover</button>
-        </div>
-      </div>
+    const logos = normalizeSponsorLogos(item.logos);
+    const needs = normalizeSponsorNeeds(item.necessidades);
+    const isNeedsTab = item.id === "sub-necessidades" || /precis|necessid/i.test(String(item.nome || ""));
+    const isLogosTab = item.id === "sub-parceiros" || /patrocinador/i.test(String(item.nome || ""));
+    const showConteudo = item.exibirConteudo !== false;
 
-      <div class="field-row">
-        <div class="field-group">
-          <label for="spNome-${index}">Nome da Sub-aba (exibido no botão)</label>
-          <input id="spNome-${index}" type="text" placeholder="Ex: Patrocinadores" value="${escapeHtml(item.nome || "")}" data-sponsor-nome="${index}">
+    const logosBlockHtml = `
+      <div class="sponsor-logos-editor-section">
+        <div class="sponsor-logos-editor-head">
+          <span class="sponsor-logos-editor-title" data-sponsor-logos-heading>Logotipos exibidos na sub-aba "${escapeHtml(tabLabel)}" (4 por linha no site)</span>
         </div>
-        <div class="field-group">
-          <label for="spTitulo-${index}">Título Interno da Sub-aba</label>
-          <input id="spTitulo-${index}" type="text" placeholder="Ex: Empresas que acreditam no nosso tatame" value="${escapeHtml(item.titulo || "")}" data-sponsor-titulo="${index}">
+        <div class="sponsor-spec-banner">
+          <strong>Tamanho especificado por logomarca:</strong> <strong>600 x 360 px</strong> (proporção horizontal <strong>5:3</strong>, ou quadrada até 600 x 600 px) · PNG sem fundo ou JPG/WebP. Imagens maiores são redimensionadas e comprimidas automaticamente ao enviar. Todas aparecem do mesmo tamanho e alinhadas (4 por linha no PC, 2 no celular).
         </div>
+        <div class="sponsor-logos-controls">
+          <label class="btn btn-secondary btn-sm file-btn">
+            Enviar Logotipos (1 ou vários)
+            <input type="file" accept="image/*" multiple hidden data-sponsor-logos-file>
+          </label>
+          <div class="sponsor-logo-url-adder">
+            <input type="url" placeholder="Ou cole URL de uma logomarca (https://...)" data-sponsor-logo-url>
+            <button type="button" class="btn btn-ghost btn-sm" data-sponsor-logo-add>+ Adicionar URL</button>
+          </div>
+        </div>
+        <div class="sponsor-logos-admin-grid" data-sponsor-logos-grid></div>
       </div>
+    `;
 
-      <div class="field-group">
-        <label for="spConteudo-${index}">Conteúdo / Texto Explicativo (opcional)</label>
-        <textarea id="spConteudo-${index}" rows="3" placeholder="Deixe vazio para exibir somente o título e as logomarcas (como na sub-aba Patrocinadores)..." data-sponsor-conteudo="${index}">${escapeHtml(item.conteudo || "")}</textarea>
+    const needsBlockHtml = `
+      <div class="sponsor-needs-editor-section">
+        <div class="sponsor-logos-editor-head">
+          <span class="sponsor-logos-editor-title">Lista de Necessidades ("Do que precisamos")</span>
+          <span class="sponsor-need-next-pill">Próximo item: <strong data-need-next-num>#${needs.length + 1}</strong></span>
+        </div>
+        <p class="field-hint">Cada item recebe numeração crescente automática (1, 2, 3...) e aparece no site com o botão de WhatsApp "Ajude com este Item".</p>
+        <div class="sponsor-need-composer">
+          <textarea rows="2" placeholder="Descreva aqui o que o dojo precisa (ex: 10 pares de protetores de mão e pé para competição)..." data-need-draft aria-label="Descrição do novo item necessário"></textarea>
+          <button type="button" class="btn btn-secondary btn-sm" data-add-need>+ Adicionar Item</button>
+        </div>
+        <div class="sponsor-needs-admin-list" data-sponsor-needs-list></div>
       </div>
+    `;
 
+    const secondaryDetailsHtml = (label, innerHtml, openByDefault = false) => `
+      <details class="sponsor-extra-details" ${openByDefault ? "open" : ""}>
+        <summary>${escapeHtml(label)}</summary>
+        <div class="sponsor-extra-details-body">${innerHtml}</div>
+      </details>
+    `;
+
+    const mediaAndCtaHtml = `
       <div class="media-edit-box ${imgUrl ? "" : "no-preview"}" data-sponsor-media-box="${index}">
         <img class="sponsor-media-thumb" src="${escapeHtml(imgUrl)}" alt="Imagem lateral da sub-aba ${index + 1}" data-sponsor-preview="${index}" ${imgUrl ? "" : "hidden"}>
         <div class="media-edit-controls">
@@ -1753,30 +1856,71 @@ function renderCmsSponsorTabsEditor(subabas) {
           <input id="spCtaUrl-${index}" type="text" placeholder="Se vazio, abre o WhatsApp do Dojo" value="${escapeHtml(item.ctaUrl || "")}" data-sponsor-cta-url="${index}">
         </div>
       </div>
+    `;
 
-      <div class="sponsor-logos-editor-section">
-        <div class="sponsor-logos-editor-head">
-          <span class="sponsor-logos-editor-title" data-sponsor-logos-heading>Logotipos exibidos na sub-aba "${escapeHtml(tabLabel)}" (4 por linha no site)</span>
+    let featureBlocksHtml = "";
+    if (isNeedsTab) {
+      featureBlocksHtml = `
+        ${needsBlockHtml}
+        ${secondaryDetailsHtml("Opções adicionais (imagem lateral, botão CTA ou logomarcas)", `${mediaAndCtaHtml}${logosBlockHtml}`, Boolean(imgUrl || item.ctaTexto || logos.length))}
+      `;
+    } else if (isLogosTab) {
+      featureBlocksHtml = `
+        ${logosBlockHtml}
+        ${secondaryDetailsHtml("Opções adicionais (lista de itens, imagem lateral ou botão CTA)", `${mediaAndCtaHtml}${needsBlockHtml}`, Boolean(imgUrl || item.ctaTexto || needs.length))}
+      `;
+    } else {
+      featureBlocksHtml = `
+        ${mediaAndCtaHtml}
+        ${secondaryDetailsHtml(`Logotipos nesta sub-aba (${logos.length})`, logosBlockHtml, logos.length > 0)}
+        ${secondaryDetailsHtml(`Lista de necessidades nesta sub-aba (${needs.length})`, needsBlockHtml, needs.length > 0)}
+      `;
+    }
+
+    const card = document.createElement("div");
+    card.className = "editor-card";
+    card.dataset.sponsorId = item.id || slugifySponsorId(item.nome, index);
+    card.dataset.sponsorCardIdx = String(index);
+    card.hidden = index !== state.activeAdminSponsorIdx;
+    card.innerHTML = `
+      <div class="editor-card-top">
+        <span data-sponsor-card-label>Sub-aba ${index + 1} | ${escapeHtml(tabLabel)}</span>
+        <div class="sponsor-card-actions">
+          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="-1" aria-label="Mover sub-aba ${index + 1} para trás na ordem" ${index === 0 ? "disabled" : ""}>&#8592;</button>
+          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="1" aria-label="Mover sub-aba ${index + 1} para frente na ordem" ${index === subabas.length - 1 ? "disabled" : ""}>&#8594;</button>
+          <button type="button" class="text-btn" data-remove-sponsor="${index}">Remover</button>
         </div>
-        <div class="sponsor-spec-banner">
-          <strong>Tamanho especificado por logomarca:</strong> <strong>600 x 360 px</strong> (proporção horizontal <strong>5:3</strong>, ou quadrada até 600 x 600 px) · PNG sem fundo ou JPG/WebP. Imagens maiores são redimensionadas e comprimidas automaticamente ao enviar. Todas aparecem do mesmo tamanho e alinhadas (4 por linha no PC, 2 no celular).
-        </div>
-        <div class="sponsor-logos-controls">
-          <label class="btn btn-secondary btn-sm file-btn">
-            Enviar Logotipos (1 ou vários)
-            <input type="file" accept="image/*" multiple hidden data-sponsor-logos-file>
-          </label>
-          <div class="sponsor-logo-url-adder">
-            <input type="url" placeholder="Ou cole URL de uma logomarca (https://...)" data-sponsor-logo-url>
-            <button type="button" class="btn btn-ghost btn-sm" data-sponsor-logo-add>+ Adicionar URL</button>
-          </div>
-        </div>
-        <div class="sponsor-logos-admin-grid" data-sponsor-logos-grid></div>
       </div>
+
+      <div class="field-row">
+        <div class="field-group">
+          <label for="spNome-${index}">Nome da Sub-aba (exibido no botão)</label>
+          <input id="spNome-${index}" type="text" placeholder="Ex: Patrocinadores ou Do que precisamos" value="${escapeHtml(item.nome || "")}" data-sponsor-nome="${index}">
+        </div>
+        <div class="field-group">
+          <label for="spTitulo-${index}">Título Interno da Sub-aba</label>
+          <input id="spTitulo-${index}" type="text" placeholder="Ex: Itens e Apoios Necessários para o Dojo" value="${escapeHtml(item.titulo || "")}" data-sponsor-titulo="${index}">
+        </div>
+      </div>
+
+      <div class="field-group">
+        <div class="sponsor-content-label-row">
+          <label for="spConteudo-${index}">Texto Introdutório / Conteúdo</label>
+          <label class="checkbox-inline sponsor-show-toggle">
+            <input type="checkbox" data-sponsor-show-conteudo ${showConteudo ? "checked" : ""}>
+            <span>Exibir texto no site</span>
+          </label>
+        </div>
+        <textarea id="spConteudo-${index}" class="${showConteudo ? "" : "is-content-hidden"}" rows="3" placeholder="Escreva um texto introdutório opcional para esta sub-aba..." data-sponsor-conteudo="${index}">${escapeHtml(item.conteudo || "")}</textarea>
+        <p class="field-hint" data-sponsor-show-hint>${showConteudo ? "Texto visível no site público." : "Texto oculto no site público (salvo apenas como rascunho)."}</p>
+      </div>
+
+      ${featureBlocksHtml}
     `;
     dom.cmsSponsorTabsEditor.appendChild(card);
 
     const nomeInput = card.querySelector("[data-sponsor-nome]");
+    const showConteudoInput = card.querySelector("[data-sponsor-show-conteudo]");
     const mediaBox = card.querySelector(`[data-sponsor-media-box="${index}"]`);
     const previewImg = card.querySelector(`[data-sponsor-preview="${index}"]`);
     const urlInput = card.querySelector(`[data-sponsor-img="${index}"]`);
@@ -1786,6 +1930,9 @@ function renderCmsSponsorTabsEditor(subabas) {
     const logoUrlInput = card.querySelector("[data-sponsor-logo-url]");
     const logoUrlAddBtn = card.querySelector("[data-sponsor-logo-add]");
     const logosGrid = card.querySelector("[data-sponsor-logos-grid]");
+    const needDraftInput = card.querySelector("[data-need-draft]");
+    const addNeedBtn = card.querySelector("[data-add-need]");
+    const needsList = card.querySelector("[data-sponsor-needs-list]");
 
     const gridOptions = {
       subabas,
@@ -1805,8 +1952,35 @@ function renderCmsSponsorTabsEditor(subabas) {
     };
 
     renderSponsorLogosGrid(logosGrid, item.logos, gridOptions);
+    renderSponsorNeedsList(needsList, item.necessidades);
+
+    const appendDraftNeed = () => {
+      const descricao = needDraftInput.value.trim();
+      if (!descricao) {
+        showToast("Descreva o item necessário antes de adicionar.", "error");
+        needDraftInput.focus();
+        return;
+      }
+      const current = collectSponsorNeedsFromList(needsList);
+      current.push({ descricao });
+      renderSponsorNeedsList(needsList, current);
+      needDraftInput.value = "";
+      needDraftInput.focus();
+    };
+
+    addNeedBtn.addEventListener("click", appendDraftNeed);
+    needDraftInput.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        appendDraftNeed();
+      }
+    });
 
     nomeInput.addEventListener("input", () => {
+      refreshSponsorEditorBadges();
+    });
+
+    showConteudoInput.addEventListener("change", () => {
       refreshSponsorEditorBadges();
     });
 
@@ -1882,23 +2056,34 @@ function collectSponsorTabsFromDom() {
     .map((card, i) => {
       const nome = card.querySelector("[data-sponsor-nome]")?.value.trim() || "";
       const titulo = card.querySelector("[data-sponsor-titulo]")?.value.trim() || "";
+      const exibirConteudo = card.querySelector("[data-sponsor-show-conteudo]")?.checked !== false;
       const conteudo = card.querySelector("[data-sponsor-conteudo]")?.value.trim() || "";
       const imagemUrl = card.querySelector("[data-sponsor-img]")?.value.trim() || "";
       const ctaTexto = card.querySelector("[data-sponsor-cta-texto]")?.value.trim() || "";
       const ctaUrl = card.querySelector("[data-sponsor-cta-url]")?.value.trim() || "";
       const logos = collectSponsorLogosFromGrid(card.querySelector("[data-sponsor-logos-grid]"));
+      const necessidades = collectSponsorNeedsFromList(card.querySelector("[data-sponsor-needs-list]"));
       return {
         id: card.dataset.sponsorId || slugifySponsorId(nome, i),
         nome,
         titulo,
+        exibirConteudo,
         conteudo,
         imagemUrl,
         ctaTexto,
         ctaUrl,
-        logos
+        logos,
+        necessidades
       };
     })
-    .filter((item) => item.nome || item.titulo || item.conteudo || item.logos.length > 0);
+    .filter(
+      (item) =>
+        item.nome ||
+        item.titulo ||
+        item.conteudo ||
+        item.logos.length > 0 ||
+        item.necessidades.length > 0
+    );
 }
 
 function setupCmsHandlers() {
@@ -1929,11 +2114,13 @@ function setupCmsHandlers() {
       id: `subaba-${Date.now()}`,
       nome: "Nova Sub-aba",
       titulo: "",
+      exibirConteudo: true,
       conteudo: "",
       imagemUrl: "",
       ctaTexto: "",
       ctaUrl: "",
-      logos: []
+      logos: [],
+      necessidades: []
     });
     state.activeAdminSponsorIdx = subabas.length - 1;
     renderCmsSponsorTabsEditor(subabas);
@@ -1988,6 +2175,7 @@ function setupCmsHandlers() {
       instagramUrl: dom.cmsInstagramUrl.value.trim(),
       ...collectTabBackgroundsFromDom(),
       patrocinadorSubabas: collectSponsorTabsFromDom(),
+      sponsorNeedsSeeded: true,
       unidades: collectUnitsFromDom(),
       horarios: collectSchedulesFromDom()
     };

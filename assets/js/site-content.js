@@ -3,9 +3,9 @@
  * Garante fallback seguro para CONFIG.DOJO_INFO caso algum campo ainda nao tenha sido personalizado.
  */
 
-import { CONFIG } from "../../config.js?v=20261216f";
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216f";
-import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261216f";
+import { CONFIG } from "../../config.js?v=20261216h";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216h";
+import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261216h";
 
 export function getDefaultSiteContent() {
   return structuredClone(CONFIG.DOJO_INFO);
@@ -52,10 +52,26 @@ export function normalizeSponsorLogos(rawLogos) {
     .filter(Boolean);
 }
 
-export function normalizeSponsorSubtabs(subabas) {
-  if (!Array.isArray(subabas)) return [];
-  return subabas.map((item) => {
+export function normalizeSponsorNeeds(rawNeeds) {
+  if (!Array.isArray(rawNeeds)) return [];
+  return rawNeeds
+    .map((entry) => {
+      const descricao =
+        typeof entry === "string"
+          ? entry.trim()
+          : String(entry?.descricao ?? entry?.texto ?? "").trim();
+      if (!descricao) return null;
+      return { descricao };
+    })
+    .filter(Boolean);
+}
+
+export function normalizeSponsorSubtabs(subabas, { defaultSubabas = [], seedNeeds = false } = {}) {
+  const list = Array.isArray(subabas) ? subabas : [];
+  const normalized = list.map((item) => {
     const logos = normalizeSponsorLogos(item?.logos);
+    const necessidades = normalizeSponsorNeeds(item?.necessidades);
+    const exibirConteudo = item?.exibirConteudo !== false;
     const isLegacyParceirosDefault =
       item?.id === "sub-parceiros" &&
       item?.nome === "Parceiros Oficiais" &&
@@ -67,19 +83,42 @@ export function normalizeSponsorSubtabs(subabas) {
         ...item,
         nome: "Patrocinadores",
         titulo: "Empresas que acreditam no nosso tatame",
+        exibirConteudo: true,
         conteudo: "",
         imagemUrl: "",
         ctaTexto: "",
         ctaUrl: "",
-        logos: []
+        logos: [],
+        necessidades
       };
     }
 
     return {
       ...item,
-      logos
+      exibirConteudo,
+      logos,
+      necessidades
     };
   });
+
+  if (!seedNeeds && Array.isArray(defaultSubabas) && defaultSubabas.length) {
+    const hasNeedsTab = normalized.some(
+      (sub) => sub?.id === "sub-necessidades" || /do que precisamos/i.test(String(sub?.nome || ""))
+    );
+    if (!hasNeedsTab) {
+      const defaultNeedsTab = defaultSubabas.find((sub) => sub?.id === "sub-necessidades");
+      if (defaultNeedsTab) {
+        normalized.push({
+          ...structuredClone(defaultNeedsTab),
+          exibirConteudo: defaultNeedsTab.exibirConteudo !== false,
+          logos: normalizeSponsorLogos(defaultNeedsTab.logos),
+          necessidades: normalizeSponsorNeeds(defaultNeedsTab.necessidades)
+        });
+      }
+    }
+  }
+
+  return normalized;
 }
 
 export function mergeSiteContent(defaults, custom) {
@@ -90,7 +129,10 @@ export function mergeSiteContent(defaults, custom) {
     if (Array.isArray(defaults[key])) {
       if (Array.isArray(val)) {
         if (key === "patrocinadorSubabas") {
-          merged[key] = normalizeSponsorSubtabs(val);
+          merged[key] = normalizeSponsorSubtabs(val, {
+            defaultSubabas: defaults.patrocinadorSubabas,
+            seedNeeds: custom.sponsorNeedsSeeded === true
+          });
         } else if (val.length > 0) {
           merged[key] = val;
         }

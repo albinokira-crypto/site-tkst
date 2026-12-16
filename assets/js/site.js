@@ -7,14 +7,15 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216f";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216h";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
+  normalizeSponsorNeeds,
   resolveEditableImageUrl
-} from "./site-content.js?v=20261216f";
-import { initBackground3D } from "./bg-3d.js?v=20261216f";
+} from "./site-content.js?v=20261216h";
+import { initBackground3D } from "./bg-3d.js?v=20261216h";
 import {
   buildWhatsAppLink,
   escapeHtml,
@@ -27,7 +28,7 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sanitizeUrl
-} from "./media-utils.js?v=20261216f";
+} from "./media-utils.js?v=20261216h";
 
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;
@@ -654,6 +655,39 @@ function buildSponsorLogosGridHtml(logos) {
   return `<div class="sponsor-logos-grid">${cards}</div>`;
 }
 
+const WA_NEED_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"></path><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"></path></svg>`;
+
+function buildSponsorNeedsListHtml(necessidades, whatsappNumero, subName) {
+  if (!necessidades.length) return "";
+  const rows = necessidades
+    .map((need, idx) => {
+      const itemNum = idx + 1;
+      const waHref = buildWhatsAppLink(
+        whatsappNumero,
+        `Oss! Gostaria de ajudar o Dojo TKST com o item ${itemNum} (${subName}): ${need.descricao}`
+      );
+      return `
+        <li class="sponsor-need-row">
+          <span class="sponsor-need-num" aria-label="Item ${itemNum}">${itemNum}</span>
+          <div class="sponsor-need-desc">${escapeHtml(need.descricao)}</div>
+          <a
+            class="btn sponsor-need-wa-btn"
+            href="${escapeHtml(waHref)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Ajude com este Item ${itemNum} no WhatsApp"
+          >
+            ${WA_NEED_ICON_SVG}
+            <span>Ajude com este Item</span>
+          </a>
+        </li>
+      `;
+    })
+    .join("");
+
+  return `<ol class="sponsor-needs-list">${rows}</ol>`;
+}
+
 function renderActiveSponsorSubtab(info, subabas) {
   const item = subabas[state.activeSponsorSubtabIdx];
   if (!item) return;
@@ -661,12 +695,22 @@ function renderActiveSponsorSubtab(info, subabas) {
   const imgSrc = item.imagemUrl
     ? resolveEditableImageUrl(item.imagemUrl, "", "f_auto,q_auto,w_1200")
     : "";
-  const paragraphs = String(item.conteudo || "")
-    .split(/\n+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const showConteudo = item.exibirConteudo !== false;
+  const paragraphs = showConteudo
+    ? String(item.conteudo || "")
+        .split(/\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean)
+    : [];
   const logos = normalizeSponsorLogos(item.logos);
   const logosGridHtml = buildSponsorLogosGridHtml(logos);
+  const needs = normalizeSponsorNeeds(item.necessidades);
+  const isNeedsTab = item.id === "sub-necessidades" || /precis|necessid/i.test(String(item.nome || ""));
+  const needsListHtml = needs.length
+    ? buildSponsorNeedsListHtml(needs, info.whatsappNumero, item.nome || "Do que precisamos")
+    : isNeedsTab
+      ? '<div class="sponsor-needs-empty">Nenhum item cadastrado no momento. Em breve divulgaremos as necessidades do Dojo.</div>'
+      : "";
 
   const ctaLabel = (item.ctaTexto || "").trim();
   const customHref = sanitizeUrl(item.ctaUrl);
@@ -675,13 +719,14 @@ function renderActiveSponsorSubtab(info, subabas) {
     `Oss! Gostaria de saber mais sobre: ${item.nome || "Patrocínio TKST"}.`
   );
   const ctaHref = customHref || waHref;
-  const isLogosOnly = !paragraphs.length && !ctaLabel && !imgSrc;
+  const isOnlyStack = !paragraphs.length && !ctaLabel && !imgSrc;
 
-  if (isLogosOnly) {
+  if (isOnlyStack) {
     dom.sponsorSubtabPanel.innerHTML = `
       <div class="sponsor-stage sponsor-stage-logos-only">
         <h3 class="sponsor-stage-title">${escapeHtml(item.titulo || item.nome || "")}</h3>
         ${logosGridHtml}
+        ${needsListHtml}
       </div>
     `;
     return;
@@ -722,6 +767,7 @@ function renderActiveSponsorSubtab(info, subabas) {
           : ""
       }
       ${logosGridHtml ? `<div class="sponsor-stage-logos-wrap">${logosGridHtml}</div>` : ""}
+      ${needsListHtml ? `<div class="sponsor-stage-needs-wrap">${needsListHtml}</div>` : ""}
     </div>
   `;
 }
