@@ -137,7 +137,6 @@ const dom = {
   homeRankingList: document.getElementById("homeRankingList"),
   rankingStatusBadge: document.getElementById("rankingStatusBadge"),
   rankingMetaText: document.getElementById("rankingMetaText"),
-  rankingRefreshBtn: document.getElementById("rankingRefreshBtn"),
   setupNotice: document.getElementById("setupNotice"),
   setupNoticeClose: document.getElementById("setupNoticeClose"),
 
@@ -318,24 +317,29 @@ function applyTabBackground(tabName) {
 
 function setupHomeRanking() {
   if (!dom.homeRankingList) return;
-  loadHomeRanking({ fresh: false });
+  state.lastRankingFetchAt = 0;
+  loadHomeRanking();
 
-  if (dom.rankingRefreshBtn) {
-    dom.rankingRefreshBtn.addEventListener("click", () => loadHomeRanking({ fresh: true }));
-  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.activeTab === "inicio" && Date.now() - state.lastRankingFetchAt > 5000) {
+      loadHomeRanking();
+    }
+  });
+
+  window.setInterval(() => {
+    if (!document.hidden && state.activeTab === "inicio") {
+      loadHomeRanking();
+    }
+  }, 60000);
 }
 
-async function loadHomeRanking({ fresh = false } = {}) {
-  if (!dom.homeRankingList) return;
-
-  if (dom.rankingRefreshBtn) {
-    dom.rankingRefreshBtn.disabled = true;
-    dom.rankingRefreshBtn.textContent = "...";
-  }
+async function loadHomeRanking() {
+  if (!dom.homeRankingList || state.loadingRanking) return;
+  state.loadingRanking = true;
+  state.lastRankingFetchAt = Date.now();
 
   try {
-    const endpoint = fresh ? "/api/ranking?fresh=1" : "/api/ranking";
-    const res = await fetch(endpoint, { cache: "no-store" });
+    const res = await fetch(`/api/ranking?_=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (!data?.ok) throw new Error(data?.error || "Falha ao carregar ranking");
@@ -347,10 +351,7 @@ async function loadHomeRanking({ fresh = false } = {}) {
     dom.homeRankingList.innerHTML =
       '<div class="ranking-empty">Não foi possível sincronizar o ranking do simulado agora.</div>';
   } finally {
-    if (dom.rankingRefreshBtn) {
-      dom.rankingRefreshBtn.disabled = false;
-      dom.rankingRefreshBtn.textContent = "Atualizar";
-    }
+    state.loadingRanking = false;
   }
 }
 
@@ -365,9 +366,10 @@ function renderHomeRanking(data) {
 
   if (dom.rankingMetaText) {
     const total = Number(data.totalRanked || top10.length);
+    const timeLabel = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
     dom.rankingMetaText.textContent = total > 0
-      ? `${total} aluno(s) pontuando no ranking geral · TKST Alunos`
-      : "Aguardando primeiras notas do ciclo atual · TKST Alunos";
+      ? `${total} aluno(s) pontuando · Atualizado às ${timeLabel} · TKST Alunos`
+      : `Aguardando primeiras notas · Atualizado às ${timeLabel} · TKST Alunos`;
   }
 
   if (!top10.length) {

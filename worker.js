@@ -6,7 +6,6 @@
  */
 
 const TKST_ALUNOS_SYNC_BASE = "https://tkst-alunos.pages.dev/api/firebase/sync_state";
-const CACHE_TTL_SECONDS = 45;
 
 function toList(raw) {
   if (Array.isArray(raw)) return raw;
@@ -56,7 +55,9 @@ function isKyuCandidate(belt, kyu, _role, username) {
 }
 
 async function fetchSyncNode(nodePath) {
-  const res = await fetch(`${TKST_ALUNOS_SYNC_BASE}/${nodePath}`, {
+  const res = await fetch(`${TKST_ALUNOS_SYNC_BASE}/${nodePath}?ts=${Date.now()}`, {
+    cache: "no-store",
+    cf: { cacheTtl: 0 },
     headers: {
       "User-Agent": "TKST-Site-Worker/1.0",
       "Accept": "application/json"
@@ -342,23 +343,7 @@ function computeKyuRanking({
   };
 }
 
-async function handleRankingApi(request, ctx) {
-  const url = new URL(request.url);
-  const bypassCache = url.searchParams.get("fresh") === "1";
-
-  let cache = null;
-  let cacheKey = null;
-  try {
-    cache = caches.default;
-    cacheKey = new Request(`${url.origin}/api/ranking`, { method: "GET" });
-    if (!bypassCache && cache) {
-      const cachedRes = await cache.match(cacheKey);
-      if (cachedRes) return cachedRes;
-    }
-  } catch {
-    cache = null;
-  }
-
+async function handleRankingApi() {
   try {
     const [
       studentsRaw,
@@ -394,22 +379,14 @@ async function handleRankingApi(request, ctx) {
       studentRolesRaw
     });
 
-    const response = new Response(JSON.stringify(payload), {
+    return new Response(JSON.stringify(payload), {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": bypassCache
-          ? "no-store, no-cache, must-revalidate"
-          : `public, max-age=30, s-maxage=${CACHE_TTL_SECONDS}`,
+        "Cache-Control": "no-store, no-cache, must-revalidate",
         "X-Content-Type-Options": "nosniff"
       }
     });
-
-    if (!bypassCache && cache && cacheKey && ctx?.waitUntil) {
-      ctx.waitUntil(cache.put(cacheKey, response.clone()));
-    }
-
-    return response;
   } catch (err) {
     return new Response(
       JSON.stringify({ ok: false, error: err?.message || "Falha ao carregar ranking." }),
@@ -425,10 +402,10 @@ async function handleRankingApi(request, ctx) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/ranking") {
-      return handleRankingApi(request, ctx);
+      return handleRankingApi();
     }
     return env.ASSETS.fetch(request);
   }
