@@ -224,16 +224,17 @@ body.is-subview.has-custom-tab-bg .scene-photo {
 }
 
 .brand-link img {
-  width: 68px;
-  height: 68px;
+  height: 56px;
+  width: auto;
+  max-width: 140px;
   object-fit: contain;
   flex-shrink: 0;
 }
 
 @media (min-width: 640px) {
   .brand-link img {
-    width: 76px;
-    height: 76px;
+    height: 74px;
+    max-width: 185px;
   }
 }
 
@@ -606,9 +607,11 @@ body.is-subview.has-custom-tab-bg .scene-photo {
 }
 
 .sponsor-crest {
-  width: 68px;
   height: 68px;
+  width: auto;
+  max-width: 180px;
   object-fit: contain;
+  align-self: flex-start;
 }
 
 .sponsor-card h2 {

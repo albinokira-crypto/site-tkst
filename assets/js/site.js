@@ -301,7 +301,7 @@ function applyTabBackground(tabName) {
 }
 
 function hydrateSiteContent(info) {
-  const logoSrc = resolveEditableImageUrl(info.logoUrl, "./assets/images/logo-tkst.png", "f_auto,q_auto,w_240");
+  const logoSrc = resolveEditableImageUrl(info.logoUrl, "./assets/images/logo-tkst.png", "f_auto,q_auto,w_480");
 
   if (dom.brandLogoImg) dom.brandLogoImg.src = logoSrc;
   if (dom.sponsorLogoImg) dom.sponsorLogoImg.src = logoSrc;
