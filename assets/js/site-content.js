@@ -3,9 +3,9 @@
  * Garante fallback seguro para CONFIG.DOJO_INFO caso algum campo ainda nao tenha sido personalizado.
  */
 
-import { CONFIG } from "../../config.js";
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js";
-import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js";
+import { CONFIG } from "../../config.js?v=20261216f";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216f";
+import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261216f";
 
 export function getDefaultSiteContent() {
   return structuredClone(CONFIG.DOJO_INFO);

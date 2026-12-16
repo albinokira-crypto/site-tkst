@@ -7,14 +7,14 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216f";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   resolveEditableImageUrl
-} from "./site-content.js";
-import { initBackground3D } from "./bg-3d.js";
+} from "./site-content.js?v=20261216f";
+import { initBackground3D } from "./bg-3d.js?v=20261216f";
 import {
   buildWhatsAppLink,
   escapeHtml,
@@ -27,7 +27,7 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sanitizeUrl
-} from "./media-utils.js";
+} from "./media-utils.js?v=20261216f";
 
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;

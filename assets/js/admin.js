@@ -6,17 +6,17 @@
  * - Abas: Eventos, Fotos, Videos + Personalizar Site (CMS completo) + Acessos (Equipe)
  */
 
-import { CONFIG } from "../../config.js";
+import { CONFIG } from "../../config.js?v=20261216f";
 import {
   getSupabaseClient,
   isCloudinaryConfigured,
   isSupabaseConfigured
-} from "./supabase-client.js";
+} from "./supabase-client.js?v=20261216f";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos
-} from "./site-content.js";
+} from "./site-content.js?v=20261216f";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -26,7 +26,7 @@ import {
   getYouTubeThumbnailUrl,
   injectCloudinaryTransform,
   sanitizeUrl
-} from "./media-utils.js";
+} from "./media-utils.js?v=20261216f";
 
 const state = {
   role: "auxiliar",
@@ -36,6 +36,7 @@ const state = {
   videos: [],
   team: [],
   cmsContent: null,
+  activeAdminSponsorIdx: -1,
   photoFiles: [],
   videoFiles: [],
   youtubeQueue: [],
@@ -543,9 +544,13 @@ function setupPhotoHandlers() {
     const total = state.photoFiles.length;
 
     for (let i = 0; i < total; i += 1) {
-      const file = state.photoFiles[i];
+      const rawFile = state.photoFiles[i];
       try {
-        const result = await uploadToCloudinary(file, "image", (pct) => {
+        const prepared = await optimizeImageForUpload(rawFile, {
+          maxDimension: 2048,
+          maxBytes: 4 * 1024 * 1024
+        });
+        const result = await uploadToCloudinary(prepared.file, "image", (pct) => {
           const overall = Math.round(((i + pct / 100) / total) * 100);
           dom.photoProgressText.textContent = `Enviando foto ${i + 1} de ${total}...`;
           dom.photoProgressPct.textContent = `${overall}%`;
@@ -1445,19 +1450,70 @@ function collectSponsorLogosFromGrid(gridEl) {
     .filter(Boolean);
 }
 
-function renderSponsorLogosGrid(gridEl, logos) {
+function getSponsorSubtabLabel(subaba, idx) {
+  return String(subaba?.nome || "").trim() || `Sub-aba ${idx + 1}`;
+}
+
+function refreshSponsorEditorBadges() {
+  const navBtns = dom.cmsSponsorTabsEditor.querySelectorAll("[data-admin-sponsor-tab]");
+  const cards = dom.cmsSponsorTabsEditor.querySelectorAll("[data-sponsor-card-idx]");
+  cards.forEach((card, idx) => {
+    const subName = card.querySelector("[data-sponsor-nome]")?.value.trim() || `Sub-aba ${idx + 1}`;
+    const logoCount = card.querySelectorAll("[data-logo-card]").length;
+    const active = idx === state.activeAdminSponsorIdx;
+    card.hidden = !active;
+
+    const topLabel = card.querySelector("[data-sponsor-card-label]");
+    if (topLabel) topLabel.textContent = `Sub-aba ${idx + 1} | ${subName}`;
+
+    const logosHeading = card.querySelector("[data-sponsor-logos-heading]");
+    if (logosHeading) {
+      logosHeading.textContent = `Logotipos exibidos na sub-aba "${subName}" (4 por linha no site)`;
+    }
+
+    const navBtn = navBtns[idx];
+    if (navBtn) {
+      navBtn.classList.toggle("is-active", active);
+      navBtn.setAttribute("aria-selected", String(active));
+      const textEl = navBtn.querySelector("[data-nav-label]");
+      const countEl = navBtn.querySelector("[data-nav-count]");
+      if (textEl) textEl.textContent = subName;
+      if (countEl) {
+        countEl.textContent = `${logoCount}`;
+        countEl.classList.toggle("has-items", logoCount > 0);
+      }
+    }
+  });
+}
+
+function renderSponsorLogosGrid(gridEl, logos, options = {}) {
   if (!gridEl) return;
+  const { subabas = [], currentIdx = 0, onMoveToSubtab = null } = options;
   const list = normalizeSponsorLogos(logos);
   gridEl.replaceChildren();
 
   if (!list.length) {
     gridEl.innerHTML =
       '<div class="admin-empty sponsor-logos-empty">Nenhuma logomarca adicionada nesta sub-aba ainda. Envie as logos acima.</div>';
+    refreshSponsorEditorBadges();
     return;
   }
 
+  const otherTabs = subabas
+    .map((sub, idx) => ({ idx, label: getSponsorSubtabLabel(sub, idx) }))
+    .filter((entry) => entry.idx !== currentIdx);
+
   list.forEach((logo, idx) => {
     const thumbUrl = injectCloudinaryTransform(logo.url, "f_auto,q_auto,w_400,c_limit");
+    const moveOptionsHtml = otherTabs.length
+      ? `
+        <select class="sponsor-move-tab-select" data-move-logo-subtab="${idx}" aria-label="Mover logomarca ${idx + 1} para outra sub-aba">
+          <option value="">Mover para outra sub-aba...</option>
+          ${otherTabs.map((t) => `<option value="${t.idx}">Mover p/ ${escapeHtml(t.label)}</option>`).join("")}
+        </select>
+      `
+      : "";
+
     const card = document.createElement("div");
     card.className = "sponsor-logo-admin-card";
     card.dataset.logoCard = "1";
@@ -1478,6 +1534,7 @@ function renderSponsorLogosGrid(gridEl, logos) {
       <div class="sponsor-logo-admin-fields">
         <input type="text" placeholder="Nome da empresa (opcional)" value="${escapeHtml(logo.nome || "")}" data-logo-nome aria-label="Nome da empresa da logomarca ${idx + 1}">
         <input type="url" placeholder="Link ao clicar (opcional: https://...)" value="${escapeHtml(logo.link || "")}" data-logo-link aria-label="Link opcional da logomarca ${idx + 1}">
+        ${moveOptionsHtml}
       </div>
     `;
     gridEl.appendChild(card);
@@ -1510,7 +1567,7 @@ function renderSponsorLogosGrid(gridEl, logos) {
       const current = collectSponsorLogosFromGrid(gridEl);
       if (targetIdx < 0 || targetIdx >= current.length) return;
       [current[idx], current[targetIdx]] = [current[targetIdx], current[idx]];
-      renderSponsorLogosGrid(gridEl, current);
+      renderSponsorLogosGrid(gridEl, current, options);
     });
   });
 
@@ -1518,12 +1575,25 @@ function renderSponsorLogosGrid(gridEl, logos) {
     btn.addEventListener("click", () => {
       const current = collectSponsorLogosFromGrid(gridEl);
       current.splice(Number(btn.dataset.removeLogo), 1);
-      renderSponsorLogosGrid(gridEl, current);
+      renderSponsorLogosGrid(gridEl, current, options);
     });
   });
+
+  gridEl.querySelectorAll("[data-move-logo-subtab]").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      const targetSubIdx = Number(sel.value);
+      const logoIdx = Number(sel.dataset.moveLogoSubtab);
+      if (!Number.isInteger(targetSubIdx) || sel.value === "") return;
+      if (typeof onMoveToSubtab === "function") {
+        onMoveToSubtab(logoIdx, targetSubIdx);
+      }
+    });
+  });
+
+  refreshSponsorEditorBadges();
 }
 
-async function uploadSponsorLogosBatch(files, gridEl, progressEls) {
+async function uploadSponsorLogosBatch(files, gridEl, progressEls, renderOptions) {
   const imageFiles = Array.from(files || []).filter((f) => f && f.type.startsWith("image/"));
   if (!imageFiles.length) return;
 
@@ -1537,23 +1607,32 @@ async function uploadSponsorLogosBatch(files, gridEl, progressEls) {
 
   try {
     for (let i = 0; i < imageFiles.length; i += 1) {
-      const file = imageFiles[i];
+      const rawFile = imageFiles[i];
       try {
-        const res = await uploadToCloudinary(file, "image", (pct) => {
-          progressEls.text.textContent = `Enviando logomarca ${i + 1} de ${imageFiles.length}: "${file.name}"...`;
+        progressEls.text.textContent = `Otimizando logomarca ${i + 1} de ${imageFiles.length}: "${rawFile.name}"...`;
+        progressEls.pct.textContent = "5%";
+        progressEls.bar.style.width = "5%";
+
+        const prepared = await optimizeImageForUpload(rawFile, {
+          maxDimension: 1200,
+          maxBytes: 1.5 * 1024 * 1024
+        });
+
+        const res = await uploadToCloudinary(prepared.file, "image", (pct) => {
+          progressEls.text.textContent = `Enviando logomarca ${i + 1} de ${imageFiles.length}: "${rawFile.name}"...`;
           progressEls.pct.textContent = `${pct}%`;
           progressEls.bar.style.width = `${pct}%`;
         });
         const current = collectSponsorLogosFromGrid(gridEl);
         current.push({
           url: res.secure_url,
-          nome: formatFilenameAsTitle(file.name),
+          nome: formatFilenameAsTitle(rawFile.name),
           link: ""
         });
-        renderSponsorLogosGrid(gridEl, current);
+        renderSponsorLogosGrid(gridEl, current, renderOptions);
         added += 1;
       } catch (err) {
-        showToast(`Erro ao enviar "${file.name}": ${err.message}`, "error");
+        showToast(`Erro ao enviar "${rawFile.name}": ${err.message}`, "error");
       }
     }
   } finally {
@@ -1563,7 +1642,7 @@ async function uploadSponsorLogosBatch(files, gridEl, progressEls) {
 
   if (added > 0) {
     showToast(
-      `${added} logomarca(s) adicionada(s)! Clique em "Salvar Alterações" para publicar no site.`,
+      `${added} logomarca(s) otimizada(s) e adicionada(s)! Clique em "Salvar Alterações" para publicar no site.`,
       "success"
     );
   }
@@ -1577,6 +1656,37 @@ function renderCmsSponsorTabsEditor(subabas) {
     return;
   }
 
+  if (state.activeAdminSponsorIdx < 0 || state.activeAdminSponsorIdx >= subabas.length) {
+    const preferredIdx = subabas.findIndex(
+      (sub) => sub.id === "sub-parceiros" || /patrocinador/i.test(String(sub.nome || ""))
+    );
+    state.activeAdminSponsorIdx = preferredIdx >= 0 ? preferredIdx : 0;
+  }
+
+  const navBar = document.createElement("div");
+  navBar.className = "sponsor-admin-tabs-bar";
+  navBar.setAttribute("role", "tablist");
+  navBar.setAttribute("aria-label", "Selecionar sub-aba para editar");
+  subabas.forEach((sub, idx) => {
+    const count = normalizeSponsorLogos(sub.logos).length;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `sponsor-admin-tab-btn ${idx === state.activeAdminSponsorIdx ? "is-active" : ""}`;
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", String(idx === state.activeAdminSponsorIdx));
+    btn.dataset.adminSponsorTab = String(idx);
+    btn.innerHTML = `
+      <span data-nav-label>${escapeHtml(getSponsorSubtabLabel(sub, idx))}</span>
+      <span class="sponsor-admin-tab-count ${count > 0 ? "has-items" : ""}" data-nav-count title="Quantidade de logomarcas nesta sub-aba">${count}</span>
+    `;
+    btn.addEventListener("click", () => {
+      state.activeAdminSponsorIdx = idx;
+      refreshSponsorEditorBadges();
+    });
+    navBar.appendChild(btn);
+  });
+  dom.cmsSponsorTabsEditor.appendChild(navBar);
+
   const sponsorProgress = {
     wrap: dom.cmsSponsorUploadProgress,
     text: dom.cmsSponsorUploadText,
@@ -1586,15 +1696,18 @@ function renderCmsSponsorTabsEditor(subabas) {
 
   subabas.forEach((item, index) => {
     const imgUrl = sanitizeUrl(item.imagemUrl || "", "");
+    const tabLabel = getSponsorSubtabLabel(item, index);
     const card = document.createElement("div");
     card.className = "editor-card";
     card.dataset.sponsorId = item.id || slugifySponsorId(item.nome, index);
+    card.dataset.sponsorCardIdx = String(index);
+    card.hidden = index !== state.activeAdminSponsorIdx;
     card.innerHTML = `
       <div class="editor-card-top">
-        <span>Sub-aba ${index + 1}${item.nome ? ` | ${escapeHtml(item.nome)}` : ""}</span>
+        <span data-sponsor-card-label>Sub-aba ${index + 1} | ${escapeHtml(tabLabel)}</span>
         <div class="sponsor-card-actions">
-          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="-1" aria-label="Mover sub-aba ${index + 1} para cima" ${index === 0 ? "disabled" : ""}>&#8593;</button>
-          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="1" aria-label="Mover sub-aba ${index + 1} para baixo" ${index === subabas.length - 1 ? "disabled" : ""}>&#8595;</button>
+          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="-1" aria-label="Mover sub-aba ${index + 1} para trás na ordem" ${index === 0 ? "disabled" : ""}>&#8592;</button>
+          <button type="button" class="icon-mini-btn" data-move-sponsor="${index}" data-dir="1" aria-label="Mover sub-aba ${index + 1} para frente na ordem" ${index === subabas.length - 1 ? "disabled" : ""}>&#8594;</button>
           <button type="button" class="text-btn" data-remove-sponsor="${index}">Remover</button>
         </div>
       </div>
@@ -1643,10 +1756,10 @@ function renderCmsSponsorTabsEditor(subabas) {
 
       <div class="sponsor-logos-editor-section">
         <div class="sponsor-logos-editor-head">
-          <span class="sponsor-logos-editor-title">Logotipos dos Patrocinadores (4 por linha no site)</span>
+          <span class="sponsor-logos-editor-title" data-sponsor-logos-heading>Logotipos exibidos na sub-aba "${escapeHtml(tabLabel)}" (4 por linha no site)</span>
         </div>
         <div class="sponsor-spec-banner">
-          <strong>Tamanho especificado por logomarca:</strong> <strong>600 x 360 px</strong> (proporção horizontal <strong>5:3</strong>, ou quadrada até 600 x 600 px) · PNG sem fundo ou JPG/WebP até 2 MB. Todas são exibidas no mesmo tamanho e alinhadas (4 por linha no computador, 2 no celular).
+          <strong>Tamanho especificado por logomarca:</strong> <strong>600 x 360 px</strong> (proporção horizontal <strong>5:3</strong>, ou quadrada até 600 x 600 px) · PNG sem fundo ou JPG/WebP. Imagens maiores são redimensionadas e comprimidas automaticamente ao enviar. Todas aparecem do mesmo tamanho e alinhadas (4 por linha no PC, 2 no celular).
         </div>
         <div class="sponsor-logos-controls">
           <label class="btn btn-secondary btn-sm file-btn">
@@ -1663,6 +1776,7 @@ function renderCmsSponsorTabsEditor(subabas) {
     `;
     dom.cmsSponsorTabsEditor.appendChild(card);
 
+    const nomeInput = card.querySelector("[data-sponsor-nome]");
     const mediaBox = card.querySelector(`[data-sponsor-media-box="${index}"]`);
     const previewImg = card.querySelector(`[data-sponsor-preview="${index}"]`);
     const urlInput = card.querySelector(`[data-sponsor-img="${index}"]`);
@@ -1673,7 +1787,28 @@ function renderCmsSponsorTabsEditor(subabas) {
     const logoUrlAddBtn = card.querySelector("[data-sponsor-logo-add]");
     const logosGrid = card.querySelector("[data-sponsor-logos-grid]");
 
-    renderSponsorLogosGrid(logosGrid, item.logos);
+    const gridOptions = {
+      subabas,
+      currentIdx: index,
+      onMoveToSubtab: (logoIdx, targetSubIdx) => {
+        const all = collectSponsorTabsFromDom();
+        if (!all[index]?.logos?.[logoIdx] || !all[targetSubIdx]) return;
+        const [moved] = all[index].logos.splice(logoIdx, 1);
+        all[targetSubIdx].logos = normalizeSponsorLogos([...(all[targetSubIdx].logos || []), moved]);
+        state.activeAdminSponsorIdx = targetSubIdx;
+        renderCmsSponsorTabsEditor(all);
+        showToast(
+          `Logo movida para "${getSponsorSubtabLabel(all[targetSubIdx], targetSubIdx)}"! Clique em "Salvar Alterações" para aplicar no site.`,
+          "success"
+        );
+      }
+    };
+
+    renderSponsorLogosGrid(logosGrid, item.logos, gridOptions);
+
+    nomeInput.addEventListener("input", () => {
+      refreshSponsorEditorBadges();
+    });
 
     urlInput.addEventListener("input", () => {
       const clean = sanitizeUrl(urlInput.value, "");
@@ -1698,7 +1833,7 @@ function renderCmsSponsorTabsEditor(subabas) {
 
     logosFileInput.addEventListener("change", async () => {
       if (!logosFileInput.files?.length) return;
-      await uploadSponsorLogosBatch(logosFileInput.files, logosGrid, sponsorProgress);
+      await uploadSponsorLogosBatch(logosFileInput.files, logosGrid, sponsorProgress, gridOptions);
       logosFileInput.value = "";
     });
 
@@ -1711,7 +1846,7 @@ function renderCmsSponsorTabsEditor(subabas) {
       }
       const current = collectSponsorLogosFromGrid(logosGrid);
       current.push({ url: clean, nome: "", link: "" });
-      renderSponsorLogosGrid(logosGrid, current);
+      renderSponsorLogosGrid(logosGrid, current, gridOptions);
       logoUrlInput.value = "";
     });
   });
@@ -1723,17 +1858,22 @@ function renderCmsSponsorTabsEditor(subabas) {
       const current = collectSponsorTabsFromDom();
       if (targetIdx < 0 || targetIdx >= current.length) return;
       [current[idx], current[targetIdx]] = [current[targetIdx], current[idx]];
+      state.activeAdminSponsorIdx = targetIdx;
       renderCmsSponsorTabsEditor(current);
     });
   });
 
   dom.cmsSponsorTabsEditor.querySelectorAll("[data-remove-sponsor]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      const removeIdx = Number(btn.dataset.removeSponsor);
       const current = collectSponsorTabsFromDom();
-      current.splice(Number(btn.dataset.removeSponsor), 1);
+      current.splice(removeIdx, 1);
+      state.activeAdminSponsorIdx = Math.max(0, Math.min(removeIdx, current.length - 1));
       renderCmsSponsorTabsEditor(current);
     });
   });
+
+  refreshSponsorEditorBadges();
 }
 
 function collectSponsorTabsFromDom() {
@@ -1795,8 +1935,9 @@ function setupCmsHandlers() {
       ctaUrl: "",
       logos: []
     });
+    state.activeAdminSponsorIdx = subabas.length - 1;
     renderCmsSponsorTabsEditor(subabas);
-    dom.cmsSponsorTabsEditor.lastElementChild?.querySelector("[data-sponsor-nome]")?.focus();
+    dom.cmsSponsorTabsEditor.querySelector(`[data-sponsor-card-idx="${state.activeAdminSponsorIdx}"] [data-sponsor-nome]`)?.focus();
   });
 
   dom.addUnitBtn.addEventListener("click", () => {
@@ -1883,7 +2024,15 @@ async function uploadCmsImageAsset(file, urlInput, previewImg, progressEls, cont
 
   progressEls.wrap.hidden = false;
   try {
-    const res = await uploadToCloudinary(file, "image", (pct) => {
+    progressEls.text.textContent = `Otimizando "${file.name}"...`;
+    progressEls.pct.textContent = "5%";
+    progressEls.bar.style.width = "5%";
+    const prepared = await optimizeImageForUpload(file, {
+      maxDimension: 2048,
+      maxBytes: 4 * 1024 * 1024
+    });
+
+    const res = await uploadToCloudinary(prepared.file, "image", (pct) => {
       progressEls.text.textContent = `Enviando "${file.name}"...`;
       progressEls.pct.textContent = `${pct}%`;
       progressEls.bar.style.width = `${pct}%`;
@@ -2034,6 +2183,125 @@ async function loadAccessTeam() {
 // ============================================================================
 // Upload Cloudinary via XMLHttpRequest + Helpers
 // ============================================================================
+
+function decodeImageFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      resolve({
+        img,
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+        cleanup: () => URL.revokeObjectURL(objectUrl)
+      });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error(`Não foi possível ler a imagem "${file.name}".`));
+    };
+    img.src = objectUrl;
+  });
+}
+
+function canvasToBlobAsync(canvas, mimeType, quality) {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+  });
+}
+
+/**
+ * Redimensiona e comprime automaticamente imagens acima das dimensoes ou tamanho alvo,
+ * preservando transparencia em PNG/WebP e evitando erros de limite no plano gratis.
+ */
+async function optimizeImageForUpload(file, { maxDimension = 2048, maxBytes = 4 * 1024 * 1024 } = {}) {
+  if (
+    !file ||
+    !file.type.startsWith("image/") ||
+    file.type === "image/svg+xml" ||
+    file.type === "image/gif"
+  ) {
+    return { file, compressed: false };
+  }
+
+  let decoded;
+  try {
+    decoded = await decodeImageFromFile(file);
+  } catch {
+    return { file, compressed: false };
+  }
+
+  try {
+    const { img, width, height } = decoded;
+    if (!width || !height) return { file, compressed: false };
+
+    const needsResize = width > maxDimension || height > maxDimension;
+    const needsSizeReduction = file.size > maxBytes || file.size > 9 * 1024 * 1024;
+    if (!needsResize && !needsSizeReduction) {
+      return { file, compressed: false, width, height };
+    }
+
+    let scale = needsResize ? Math.min(maxDimension / width, maxDimension / height) : 1;
+    const preserveAlpha = file.type === "image/png" || file.type === "image/webp" || file.type === "image/avif";
+    const preferredMime = preserveAlpha ? "image/webp" : "image/jpeg";
+    const qualitySteps = [0.9, 0.82, 0.74, 0.64];
+
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { file, compressed: false };
+
+    let bestBlob = null;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const targetW = Math.max(1, Math.round(width * scale));
+      const targetH = Math.max(1, Math.round(height * scale));
+      canvas.width = targetW;
+      canvas.height = targetH;
+      ctx.clearRect(0, 0, targetW, targetH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      for (const q of qualitySteps) {
+        let blob = await canvasToBlobAsync(canvas, preferredMime, q);
+        if (blob && blob.type !== preferredMime) {
+          blob = await canvasToBlobAsync(canvas, preserveAlpha ? "image/png" : "image/jpeg", q);
+        }
+        if (blob && (!bestBlob || blob.size < bestBlob.size)) {
+          bestBlob = blob;
+        }
+        if (blob && blob.size <= maxBytes && blob.size <= 9 * 1024 * 1024) {
+          bestBlob = blob;
+          break;
+        }
+      }
+
+      if (bestBlob && bestBlob.size <= maxBytes && bestBlob.size <= 9 * 1024 * 1024) {
+        break;
+      }
+      scale *= 0.75;
+    }
+
+    if (!bestBlob || (!needsResize && bestBlob.size >= file.size && file.size <= 9 * 1024 * 1024)) {
+      return { file, compressed: false, width, height };
+    }
+
+    const ext = bestBlob.type === "image/webp" ? "webp" : bestBlob.type === "image/png" ? "png" : "jpg";
+    const baseName = String(file.name || "imagem").replace(/\.[^/.]+$/, "");
+    const nextFile = new File([bestBlob], `${baseName}.${ext}`, {
+      type: bestBlob.type || preferredMime,
+      lastModified: Date.now()
+    });
+
+    return {
+      file: nextFile,
+      compressed: true,
+      width: canvas.width,
+      height: canvas.height
+    };
+  } finally {
+    decoded.cleanup();
+  }
+}
 
 function uploadToCloudinary(file, resourceType, onProgress) {
   return new Promise((resolve, reject) => {
