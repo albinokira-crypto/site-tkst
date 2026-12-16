@@ -1759,6 +1759,84 @@ button {
   outline-offset: 2px;
 }
 
+.sponsor-need-row.is-donated {
+  border-color: rgba(22, 163, 74, 0.45);
+  border-left: 3px solid #16a34a;
+  background: rgba(15, 28, 22, 0.88);
+}
+
+.sponsor-need-row.is-donated:hover {
+  border-color: rgba(22, 163, 74, 0.65);
+  border-left-color: #16a34a;
+  background: rgba(18, 34, 26, 0.92);
+}
+
+.sponsor-need-row.is-donated .sponsor-need-num {
+  background: #16a34a;
+}
+
+.sponsor-need-donated-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(22, 163, 74, 0.4);
+  background: rgba(22, 163, 74, 0.1);
+}
+
+.sponsor-need-donor-logo {
+  width: 108px;
+  aspect-ratio: 5 / 3;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: linear-gradient(155deg, #ffffff 0%, #f1f4f9 100%);
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.sponsor-need-donor-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.sponsor-need-donated-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.sponsor-need-donated-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sponsor-need-donor-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text);
+  max-width: 18ch;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
 .sponsor-needs-empty {
   padding: 18px;
   border: 1px dashed var(--color-border-strong);
@@ -1774,9 +1852,14 @@ button {
     gap: 12px;
   }
 
-  .sponsor-need-wa-btn {
+  .sponsor-need-wa-btn,
+  .sponsor-need-donated-stamp {
     grid-column: 1 / -1;
     width: 100%;
+  }
+
+  .sponsor-need-donated-stamp {
+    justify-content: flex-start;
   }
 }
 

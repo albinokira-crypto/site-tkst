@@ -7,15 +7,15 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216h";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216i";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds,
   resolveEditableImageUrl
-} from "./site-content.js?v=20261216h";
-import { initBackground3D } from "./bg-3d.js?v=20261216h";
+} from "./site-content.js?v=20261216i";
+import { initBackground3D } from "./bg-3d.js?v=20261216i";
 import {
   buildWhatsAppLink,
   escapeHtml,
@@ -28,7 +28,7 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sanitizeUrl
-} from "./media-utils.js?v=20261216h";
+} from "./media-utils.js?v=20261216i";
 
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;
@@ -656,12 +656,45 @@ function buildSponsorLogosGridHtml(logos) {
 }
 
 const WA_NEED_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"></path><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"></path></svg>`;
+const CHECK_DONATED_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
 
 function buildSponsorNeedsListHtml(necessidades, whatsappNumero, subName) {
   if (!necessidades.length) return "";
   const rows = necessidades
     .map((need, idx) => {
       const itemNum = idx + 1;
+      if (need.doado) {
+        const donorLogo = need.patrocinadorLogoUrl
+          ? resolveEditableImageUrl(
+              need.patrocinadorLogoUrl,
+              need.patrocinadorLogoUrl,
+              "f_auto,q_auto,w_400,c_limit"
+            )
+          : "";
+        const donorName = (need.patrocinadorNome || "").trim();
+        return `
+          <li class="sponsor-need-row is-donated">
+            <span class="sponsor-need-num" aria-label="Item ${itemNum} doado">${itemNum}</span>
+            <div class="sponsor-need-desc">${escapeHtml(need.descricao)}</div>
+            <div class="sponsor-need-donated-stamp" aria-label="Item ${itemNum} já doado${donorName ? ` por ${escapeHtml(donorName)}` : ""}">
+              ${
+                donorLogo
+                  ? `
+                    <div class="sponsor-need-donor-logo">
+                      <img src="${escapeHtml(donorLogo)}" alt="${escapeHtml(donorName || `Patrocinador do item ${itemNum}`)}" loading="lazy" decoding="async">
+                    </div>
+                  `
+                  : ""
+              }
+              <div class="sponsor-need-donated-meta">
+                <span class="sponsor-need-donated-badge">${CHECK_DONATED_SVG}<span>Doado</span></span>
+                ${donorName ? `<span class="sponsor-need-donor-name">${escapeHtml(donorName)}</span>` : ""}
+              </div>
+            </div>
+          </li>
+        `;
+      }
+
       const waHref = buildWhatsAppLink(
         whatsappNumero,
         `Oss! Gostaria de ajudar o Dojo TKST com o item ${itemNum} (${subName}): ${need.descricao}`

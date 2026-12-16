@@ -3,9 +3,9 @@
  * Garante fallback seguro para CONFIG.DOJO_INFO caso algum campo ainda nao tenha sido personalizado.
  */
 
-import { CONFIG } from "../../config.js?v=20261216h";
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216h";
-import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261216h";
+import { CONFIG } from "../../config.js?v=20261216i";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216i";
+import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261216i";
 
 export function getDefaultSiteContent() {
   return structuredClone(CONFIG.DOJO_INFO);
@@ -61,7 +61,14 @@ export function normalizeSponsorNeeds(rawNeeds) {
           ? entry.trim()
           : String(entry?.descricao ?? entry?.texto ?? "").trim();
       if (!descricao) return null;
-      return { descricao };
+      return {
+        descricao,
+        doado: typeof entry === "object" && entry ? Boolean(entry.doado) : false,
+        patrocinadorLogoUrl:
+          typeof entry === "object" && entry ? sanitizeUrl(entry.patrocinadorLogoUrl || "", "") : "",
+        patrocinadorNome:
+          typeof entry === "object" && entry ? String(entry.patrocinadorNome || "").trim() : ""
+      };
     })
     .filter(Boolean);
 }

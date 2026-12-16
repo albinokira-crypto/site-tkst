@@ -6,18 +6,18 @@
  * - Abas: Eventos, Fotos, Videos + Personalizar Site (CMS completo) + Acessos (Equipe)
  */
 
-import { CONFIG } from "../../config.js?v=20261216f";
+import { CONFIG } from "../../config.js?v=20261216i";
 import {
   getSupabaseClient,
   isCloudinaryConfigured,
   isSupabaseConfigured
-} from "./supabase-client.js?v=20261216f";
+} from "./supabase-client.js?v=20261216i";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds
-} from "./site-content.js?v=20261216h";
+} from "./site-content.js?v=20261216i";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -27,7 +27,7 @@ import {
   getYouTubeThumbnailUrl,
   injectCloudinaryTransform,
   sanitizeUrl
-} from "./media-utils.js?v=20261216f";
+} from "./media-utils.js?v=20261216i";
 
 const state = {
   role: "auxiliar",
@@ -1455,13 +1455,68 @@ function getSponsorSubtabLabel(subaba, idx) {
   return String(subaba?.nome || "").trim() || `Sub-aba ${idx + 1}`;
 }
 
+function getRegisteredSponsorLogosPool() {
+  if (!dom.cmsSponsorTabsEditor) return [];
+  const cards = Array.from(dom.cmsSponsorTabsEditor.querySelectorAll("[data-sponsor-card-idx]"));
+  // Prioriza logos da sub-aba "Patrocinadores" primeiro no dropdown
+  cards.sort((a, b) => {
+    const aName = a.querySelector("[data-sponsor-nome]")?.value.trim() || "";
+    const bName = b.querySelector("[data-sponsor-nome]")?.value.trim() || "";
+    const aPref = /patrocinador/i.test(aName) || a.dataset.sponsorId === "sub-parceiros" ? 0 : 1;
+    const bPref = /patrocinador/i.test(bName) || b.dataset.sponsorId === "sub-parceiros" ? 0 : 1;
+    return aPref - bPref;
+  });
+
+  const seen = new Set();
+  const pool = [];
+  cards.forEach((card) => {
+    const tabName = card.querySelector("[data-sponsor-nome]")?.value.trim() || "Sub-aba";
+    card.querySelectorAll("[data-logo-card]").forEach((logoEl, idx) => {
+      const url = sanitizeUrl(logoEl.dataset.logoUrl || "", "");
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      const nome = logoEl.querySelector("[data-logo-nome]")?.value.trim() || "";
+      pool.push({
+        url,
+        nome,
+        label: nome ? `${nome} (${tabName})` : `${tabName} - Logo #${idx + 1}`
+      });
+    });
+  });
+  return pool;
+}
+
+function syncAllNeedLogoSelectors() {
+  if (!dom.cmsSponsorTabsEditor) return;
+  const pool = getRegisteredSponsorLogosPool();
+  dom.cmsSponsorTabsEditor.querySelectorAll("[data-need-pick-logo]").forEach((sel) => {
+    const optionsHtml = pool.length
+      ? pool
+          .map(
+            (entry) =>
+              `<option value="${escapeHtml(entry.url)}" data-pool-nome="${escapeHtml(entry.nome)}">${escapeHtml(entry.label)}</option>`
+          )
+          .join("")
+      : '<option value="" disabled>Nenhuma logo cadastrada na aba Patrocinadores ainda</option>';
+    sel.innerHTML = `<option value="">Usar logo já cadastrada...</option>${optionsHtml}`;
+  });
+}
+
 function collectSponsorNeedsFromList(listEl) {
   if (!listEl) return [];
   return Array.from(listEl.querySelectorAll("[data-need-row]"))
     .map((rowEl) => {
       const descricao = rowEl.querySelector("[data-need-text]")?.value.trim() || "";
       if (!descricao) return null;
-      return { descricao };
+      return {
+        descricao,
+        doado: Boolean(rowEl.querySelector("[data-need-donated]")?.checked),
+        patrocinadorLogoUrl: sanitizeUrl(
+          rowEl.querySelector("[data-need-logo-url]")?.value.trim() || "",
+          ""
+        ),
+        patrocinadorNome: rowEl.querySelector("[data-need-sponsor-name]")?.value.trim() || ""
+      };
     })
     .filter(Boolean);
 }
@@ -1519,7 +1574,7 @@ function refreshSponsorEditorBadges() {
   });
 }
 
-function renderSponsorNeedsList(listEl, necessidades) {
+function renderSponsorNeedsList(listEl, necessidades, progressEls = null) {
   if (!listEl) return;
   const list = normalizeSponsorNeeds(necessidades);
   listEl.replaceChildren();
@@ -1531,9 +1586,18 @@ function renderSponsorNeedsList(listEl, necessidades) {
     return;
   }
 
+  const sponsorProgress = progressEls || {
+    wrap: dom.cmsSponsorUploadProgress,
+    text: dom.cmsSponsorUploadText,
+    pct: dom.cmsSponsorUploadPct,
+    bar: dom.cmsSponsorUploadBar
+  };
+
   list.forEach((item, idx) => {
+    const logoUrl = sanitizeUrl(item.patrocinadorLogoUrl || "", "");
+    const thumbUrl = logoUrl ? injectCloudinaryTransform(logoUrl, "f_auto,q_auto,w_320,c_limit") : "";
     const row = document.createElement("div");
-    row.className = "sponsor-need-admin-row";
+    row.className = `sponsor-need-admin-row ${item.doado ? "is-donated" : ""}`;
     row.dataset.needRow = "1";
     row.innerHTML = `
       <span class="sponsor-need-admin-num" title="Item número ${idx + 1}">${idx + 1}</span>
@@ -1543,8 +1607,99 @@ function renderSponsorNeedsList(listEl, necessidades) {
         <button type="button" class="icon-mini-btn" data-move-need="${idx}" data-dir="1" aria-label="Descer item ${idx + 1}" ${idx === list.length - 1 ? "disabled" : ""}>&#8595;</button>
         <button type="button" class="text-btn" data-remove-need="${idx}">Remover</button>
       </div>
+
+      <div class="sponsor-need-donation-box">
+        <label class="checkbox-inline sponsor-need-donated-toggle">
+          <input type="checkbox" data-need-donated ${item.doado ? "checked" : ""}>
+          <span>Marcar como "Doado" (travar item com logo e selo no site)</span>
+        </label>
+
+        <div class="sponsor-need-sponsor-controls" data-need-sponsor-controls ${item.doado ? "" : "hidden"}>
+          <div class="sponsor-need-logo-preview-box ${thumbUrl ? "" : "no-preview"}" data-need-logo-box>
+            <img src="${escapeHtml(thumbUrl)}" alt="Logo do patrocinador do item ${idx + 1}" data-need-logo-preview ${thumbUrl ? "" : "hidden"}>
+            <span class="sponsor-need-logo-placeholder" ${thumbUrl ? "hidden" : ""}>Sem logo vinculada</span>
+          </div>
+
+          <div class="sponsor-need-sponsor-inputs">
+            <div class="sponsor-need-sponsor-pick-row">
+              <select class="sponsor-need-pick-logo" data-need-pick-logo aria-label="Escolher logomarca já cadastrada para o item ${idx + 1}"></select>
+              <label class="btn btn-secondary btn-sm file-btn">
+                Enviar Logo
+                <input type="file" accept="image/*" hidden data-need-logo-file>
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm" data-clear-need-logo>Limpar Logo</button>
+            </div>
+            <div class="field-row">
+              <input type="text" placeholder="Nome do patrocinador / doador (opcional)" value="${escapeHtml(item.patrocinadorNome || "")}" data-need-sponsor-name aria-label="Nome do patrocinador do item ${idx + 1}">
+              <input type="url" placeholder="Ou cole URL da logomarca (https://...)" value="${escapeHtml(logoUrl)}" data-need-logo-url aria-label="URL da logomarca do item ${idx + 1}">
+            </div>
+          </div>
+        </div>
+      </div>
     `;
     listEl.appendChild(row);
+
+    const donatedCheck = row.querySelector("[data-need-donated]");
+    const sponsorControls = row.querySelector("[data-need-sponsor-controls]");
+    const logoBox = row.querySelector("[data-need-logo-box]");
+    const logoPreview = row.querySelector("[data-need-logo-preview]");
+    const logoPlaceholder = row.querySelector(".sponsor-need-logo-placeholder");
+    const pickSelect = row.querySelector("[data-need-pick-logo]");
+    const fileInput = row.querySelector("[data-need-logo-file]");
+    const clearBtn = row.querySelector("[data-clear-need-logo]");
+    const sponsorNameInput = row.querySelector("[data-need-sponsor-name]");
+    const logoUrlInput = row.querySelector("[data-need-logo-url]");
+
+    const syncNeedLogoPreview = (raw) => {
+      const clean = sanitizeUrl(raw, "");
+      const thumb = clean ? injectCloudinaryTransform(clean, "f_auto,q_auto,w_320,c_limit") : "";
+      logoPreview.src = thumb;
+      logoPreview.hidden = !thumb;
+      logoPlaceholder.hidden = Boolean(thumb);
+      logoBox.classList.toggle("no-preview", !thumb);
+    };
+
+    donatedCheck.addEventListener("change", () => {
+      const checked = donatedCheck.checked;
+      row.classList.toggle("is-donated", checked);
+      sponsorControls.hidden = !checked;
+      if (checked) syncAllNeedLogoSelectors();
+    });
+
+    pickSelect.addEventListener("change", () => {
+      const chosenUrl = sanitizeUrl(pickSelect.value, "");
+      if (!chosenUrl) return;
+      const chosenOpt = pickSelect.options[pickSelect.selectedIndex];
+      const poolNome = chosenOpt?.dataset?.poolNome || "";
+      logoUrlInput.value = chosenUrl;
+      syncNeedLogoPreview(chosenUrl);
+      if (poolNome && !sponsorNameInput.value.trim()) {
+        sponsorNameInput.value = poolNome;
+      }
+      pickSelect.value = "";
+    });
+
+    logoUrlInput.addEventListener("input", () => {
+      syncNeedLogoPreview(logoUrlInput.value);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      logoUrlInput.value = "";
+      syncNeedLogoPreview("");
+    });
+
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      const ok = await uploadCmsImageAsset(file, logoUrlInput, logoPreview, sponsorProgress, logoBox);
+      if (ok) {
+        syncNeedLogoPreview(logoUrlInput.value);
+        if (!sponsorNameInput.value.trim()) {
+          sponsorNameInput.value = formatFilenameAsTitle(file.name);
+        }
+      }
+      fileInput.value = "";
+    });
   });
 
   listEl.querySelectorAll("[data-move-need]").forEach((btn) => {
@@ -1554,7 +1709,7 @@ function renderSponsorNeedsList(listEl, necessidades) {
       const current = collectSponsorNeedsFromList(listEl);
       if (targetIdx < 0 || targetIdx >= current.length) return;
       [current[idx], current[targetIdx]] = [current[targetIdx], current[idx]];
-      renderSponsorNeedsList(listEl, current);
+      renderSponsorNeedsList(listEl, current, sponsorProgress);
     });
   });
 
@@ -1562,10 +1717,11 @@ function renderSponsorNeedsList(listEl, necessidades) {
     btn.addEventListener("click", () => {
       const current = collectSponsorNeedsFromList(listEl);
       current.splice(Number(btn.dataset.removeNeed), 1);
-      renderSponsorNeedsList(listEl, current);
+      renderSponsorNeedsList(listEl, current, sponsorProgress);
     });
   });
 
+  syncAllNeedLogoSelectors();
   refreshSponsorEditorBadges();
 }
 
@@ -1764,6 +1920,7 @@ function renderCmsSponsorTabsEditor(subabas) {
     `;
     btn.addEventListener("click", () => {
       state.activeAdminSponsorIdx = idx;
+      syncAllNeedLogoSelectors();
       refreshSponsorEditorBadges();
     });
     navBar.appendChild(btn);
@@ -1952,7 +2109,7 @@ function renderCmsSponsorTabsEditor(subabas) {
     };
 
     renderSponsorLogosGrid(logosGrid, item.logos, gridOptions);
-    renderSponsorNeedsList(needsList, item.necessidades);
+    renderSponsorNeedsList(needsList, item.necessidades, sponsorProgress);
 
     const appendDraftNeed = () => {
       const descricao = needDraftInput.value.trim();
@@ -1962,8 +2119,8 @@ function renderCmsSponsorTabsEditor(subabas) {
         return;
       }
       const current = collectSponsorNeedsFromList(needsList);
-      current.push({ descricao });
-      renderSponsorNeedsList(needsList, current);
+      current.push({ descricao, doado: false, patrocinadorLogoUrl: "", patrocinadorNome: "" });
+      renderSponsorNeedsList(needsList, current, sponsorProgress);
       needDraftInput.value = "";
       needDraftInput.focus();
     };
