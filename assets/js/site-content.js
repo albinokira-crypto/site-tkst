@@ -36,6 +36,52 @@ export async function loadSiteContent() {
   }
 }
 
+export function normalizeSponsorLogos(rawLogos) {
+  if (!Array.isArray(rawLogos)) return [];
+  return rawLogos
+    .map((entry) => {
+      const rawUrl = typeof entry === "string" ? entry : entry?.url;
+      const url = sanitizeUrl(rawUrl, "");
+      if (!url) return null;
+      return {
+        url,
+        nome: typeof entry === "object" && entry ? String(entry.nome || "").trim() : "",
+        link: typeof entry === "object" && entry ? sanitizeUrl(entry.link || "", "") : ""
+      };
+    })
+    .filter(Boolean);
+}
+
+export function normalizeSponsorSubtabs(subabas) {
+  if (!Array.isArray(subabas)) return [];
+  return subabas.map((item) => {
+    const logos = normalizeSponsorLogos(item?.logos);
+    const isLegacyParceirosDefault =
+      item?.id === "sub-parceiros" &&
+      item?.nome === "Parceiros Oficiais" &&
+      logos.length === 0 &&
+      String(item?.conteudo || "").trim().startsWith("Este espaço é dedicado");
+
+    if (isLegacyParceirosDefault) {
+      return {
+        ...item,
+        nome: "Patrocinadores",
+        titulo: "Empresas que acreditam no nosso tatame",
+        conteudo: "",
+        imagemUrl: "",
+        ctaTexto: "",
+        ctaUrl: "",
+        logos: []
+      };
+    }
+
+    return {
+      ...item,
+      logos
+    };
+  });
+}
+
 export function mergeSiteContent(defaults, custom) {
   const merged = { ...defaults };
 
@@ -43,7 +89,9 @@ export function mergeSiteContent(defaults, custom) {
     const val = custom[key];
     if (Array.isArray(defaults[key])) {
       if (Array.isArray(val)) {
-        if (key === "patrocinadorSubabas" || val.length > 0) {
+        if (key === "patrocinadorSubabas") {
+          merged[key] = normalizeSponsorSubtabs(val);
+        } else if (val.length > 0) {
           merged[key] = val;
         }
       }

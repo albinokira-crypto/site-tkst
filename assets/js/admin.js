@@ -12,7 +12,11 @@ import {
   isCloudinaryConfigured,
   isSupabaseConfigured
 } from "./supabase-client.js";
-import { getDefaultSiteContent, loadSiteContent } from "./site-content.js";
+import {
+  getDefaultSiteContent,
+  loadSiteContent,
+  normalizeSponsorLogos
+} from "./site-content.js";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -20,6 +24,7 @@ import {
   getCloudinaryVideoPoster,
   getGalleryThumbUrl,
   getYouTubeThumbnailUrl,
+  injectCloudinaryTransform,
   sanitizeUrl
 } from "./media-utils.js";
 
@@ -1425,6 +1430,145 @@ function slugifySponsorId(label, index) {
   return base || `subaba-${index + 1}`;
 }
 
+function collectSponsorLogosFromGrid(gridEl) {
+  if (!gridEl) return [];
+  return Array.from(gridEl.querySelectorAll("[data-logo-card]"))
+    .map((itemEl) => {
+      const url = sanitizeUrl(itemEl.dataset.logoUrl || "", "");
+      if (!url) return null;
+      return {
+        url,
+        nome: itemEl.querySelector("[data-logo-nome]")?.value.trim() || "",
+        link: sanitizeUrl(itemEl.querySelector("[data-logo-link]")?.value.trim() || "", "")
+      };
+    })
+    .filter(Boolean);
+}
+
+function renderSponsorLogosGrid(gridEl, logos) {
+  if (!gridEl) return;
+  const list = normalizeSponsorLogos(logos);
+  gridEl.replaceChildren();
+
+  if (!list.length) {
+    gridEl.innerHTML =
+      '<div class="admin-empty sponsor-logos-empty">Nenhuma logomarca adicionada nesta sub-aba ainda. Envie as logos acima.</div>';
+    return;
+  }
+
+  list.forEach((logo, idx) => {
+    const thumbUrl = injectCloudinaryTransform(logo.url, "f_auto,q_auto,w_400,c_limit");
+    const card = document.createElement("div");
+    card.className = "sponsor-logo-admin-card";
+    card.dataset.logoCard = "1";
+    card.dataset.logoUrl = logo.url;
+    card.innerHTML = `
+      <div class="sponsor-logo-admin-top">
+        <span class="sponsor-logo-idx">#${idx + 1}</span>
+        <span class="sponsor-logo-dim" data-logo-dim>Medindo...</span>
+        <div class="sponsor-card-actions">
+          <button type="button" class="icon-mini-btn" data-move-logo="${idx}" data-dir="-1" aria-label="Mover logomarca ${idx + 1} para trás" ${idx === 0 ? "disabled" : ""}>&#8592;</button>
+          <button type="button" class="icon-mini-btn" data-move-logo="${idx}" data-dir="1" aria-label="Mover logomarca ${idx + 1} para frente" ${idx === list.length - 1 ? "disabled" : ""}>&#8594;</button>
+          <button type="button" class="text-btn" data-remove-logo="${idx}">Remover</button>
+        </div>
+      </div>
+      <div class="sponsor-logo-admin-preview">
+        <img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(logo.nome || `Logomarca ${idx + 1}`)}" loading="lazy">
+      </div>
+      <div class="sponsor-logo-admin-fields">
+        <input type="text" placeholder="Nome da empresa (opcional)" value="${escapeHtml(logo.nome || "")}" data-logo-nome aria-label="Nome da empresa da logomarca ${idx + 1}">
+        <input type="url" placeholder="Link ao clicar (opcional: https://...)" value="${escapeHtml(logo.link || "")}" data-logo-link aria-label="Link opcional da logomarca ${idx + 1}">
+      </div>
+    `;
+    gridEl.appendChild(card);
+
+    const imgEl = card.querySelector("img");
+    const dimEl = card.querySelector("[data-logo-dim]");
+    const updateDims = () => {
+      if (imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
+        dimEl.textContent = `${imgEl.naturalWidth} x ${imgEl.naturalHeight} px`;
+      }
+    };
+    if (imgEl.complete) {
+      updateDims();
+    } else {
+      imgEl.addEventListener("load", updateDims, { once: true });
+      imgEl.addEventListener(
+        "error",
+        () => {
+          dimEl.textContent = "Falha na imagem";
+        },
+        { once: true }
+      );
+    }
+  });
+
+  gridEl.querySelectorAll("[data-move-logo]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.moveLogo);
+      const targetIdx = idx + Number(btn.dataset.dir);
+      const current = collectSponsorLogosFromGrid(gridEl);
+      if (targetIdx < 0 || targetIdx >= current.length) return;
+      [current[idx], current[targetIdx]] = [current[targetIdx], current[idx]];
+      renderSponsorLogosGrid(gridEl, current);
+    });
+  });
+
+  gridEl.querySelectorAll("[data-remove-logo]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const current = collectSponsorLogosFromGrid(gridEl);
+      current.splice(Number(btn.dataset.removeLogo), 1);
+      renderSponsorLogosGrid(gridEl, current);
+    });
+  });
+}
+
+async function uploadSponsorLogosBatch(files, gridEl, progressEls) {
+  const imageFiles = Array.from(files || []).filter((f) => f && f.type.startsWith("image/"));
+  if (!imageFiles.length) return;
+
+  if (!isCloudinaryConfigured()) {
+    showToast("Configure o Cloudinary em config.js para enviar logomarcas direto pelo painel.", "error");
+    return;
+  }
+
+  progressEls.wrap.hidden = false;
+  let added = 0;
+
+  try {
+    for (let i = 0; i < imageFiles.length; i += 1) {
+      const file = imageFiles[i];
+      try {
+        const res = await uploadToCloudinary(file, "image", (pct) => {
+          progressEls.text.textContent = `Enviando logomarca ${i + 1} de ${imageFiles.length}: "${file.name}"...`;
+          progressEls.pct.textContent = `${pct}%`;
+          progressEls.bar.style.width = `${pct}%`;
+        });
+        const current = collectSponsorLogosFromGrid(gridEl);
+        current.push({
+          url: res.secure_url,
+          nome: formatFilenameAsTitle(file.name),
+          link: ""
+        });
+        renderSponsorLogosGrid(gridEl, current);
+        added += 1;
+      } catch (err) {
+        showToast(`Erro ao enviar "${file.name}": ${err.message}`, "error");
+      }
+    }
+  } finally {
+    progressEls.wrap.hidden = true;
+    progressEls.bar.style.width = "0%";
+  }
+
+  if (added > 0) {
+    showToast(
+      `${added} logomarca(s) adicionada(s)! Clique em "Salvar Alterações" para publicar no site.`,
+      "success"
+    );
+  }
+}
+
 function renderCmsSponsorTabsEditor(subabas) {
   dom.cmsSponsorTabsEditor.replaceChildren();
   if (!subabas.length) {
@@ -1458,23 +1602,23 @@ function renderCmsSponsorTabsEditor(subabas) {
       <div class="field-row">
         <div class="field-group">
           <label for="spNome-${index}">Nome da Sub-aba (exibido no botão)</label>
-          <input id="spNome-${index}" type="text" placeholder="Ex: Cota Ouro" value="${escapeHtml(item.nome || "")}" data-sponsor-nome="${index}">
+          <input id="spNome-${index}" type="text" placeholder="Ex: Patrocinadores" value="${escapeHtml(item.nome || "")}" data-sponsor-nome="${index}">
         </div>
         <div class="field-group">
           <label for="spTitulo-${index}">Título Interno da Sub-aba</label>
-          <input id="spTitulo-${index}" type="text" placeholder="Ex: Visibilidade em Campeonatos" value="${escapeHtml(item.titulo || "")}" data-sponsor-titulo="${index}">
+          <input id="spTitulo-${index}" type="text" placeholder="Ex: Empresas que acreditam no nosso tatame" value="${escapeHtml(item.titulo || "")}" data-sponsor-titulo="${index}">
         </div>
       </div>
 
       <div class="field-group">
-        <label for="spConteudo-${index}">Conteúdo / Texto Explicativo</label>
-        <textarea id="spConteudo-${index}" rows="4" placeholder="Escreva os parágrafos informativos exibidos dentro desta sub-aba..." data-sponsor-conteudo="${index}">${escapeHtml(item.conteudo || "")}</textarea>
+        <label for="spConteudo-${index}">Conteúdo / Texto Explicativo (opcional)</label>
+        <textarea id="spConteudo-${index}" rows="3" placeholder="Deixe vazio para exibir somente o título e as logomarcas (como na sub-aba Patrocinadores)..." data-sponsor-conteudo="${index}">${escapeHtml(item.conteudo || "")}</textarea>
       </div>
 
       <div class="media-edit-box ${imgUrl ? "" : "no-preview"}" data-sponsor-media-box="${index}">
-        <img class="sponsor-media-thumb" src="${escapeHtml(imgUrl)}" alt="Imagem da sub-aba ${index + 1}" data-sponsor-preview="${index}" ${imgUrl ? "" : "hidden"}>
+        <img class="sponsor-media-thumb" src="${escapeHtml(imgUrl)}" alt="Imagem lateral da sub-aba ${index + 1}" data-sponsor-preview="${index}" ${imgUrl ? "" : "hidden"}>
         <div class="media-edit-controls">
-          <label for="spImg-${index}">Imagem da Sub-aba (opcional)</label>
+          <label for="spImg-${index}">Imagem Lateral de Destaque (opcional)</label>
           <input id="spImg-${index}" type="text" placeholder="Cole a URL da imagem ou envie abaixo" value="${escapeHtml(item.imagemUrl || "")}" data-sponsor-img="${index}">
           <div class="inline-btn-row">
             <label class="btn btn-secondary btn-sm file-btn">
@@ -1489,12 +1633,32 @@ function renderCmsSponsorTabsEditor(subabas) {
       <div class="field-row">
         <div class="field-group">
           <label for="spCtaTexto-${index}">Texto do Botão (opcional)</label>
-          <input id="spCtaTexto-${index}" type="text" placeholder="Ex: Falar com o Sensei sobre Patrocínio" value="${escapeHtml(item.ctaTexto || "")}" data-sponsor-cta-texto="${index}">
+          <input id="spCtaTexto-${index}" type="text" placeholder="Deixe vazio para não mostrar botão" value="${escapeHtml(item.ctaTexto || "")}" data-sponsor-cta-texto="${index}">
         </div>
         <div class="field-group">
           <label for="spCtaUrl-${index}">Link do Botão (opcional)</label>
           <input id="spCtaUrl-${index}" type="text" placeholder="Se vazio, abre o WhatsApp do Dojo" value="${escapeHtml(item.ctaUrl || "")}" data-sponsor-cta-url="${index}">
         </div>
+      </div>
+
+      <div class="sponsor-logos-editor-section">
+        <div class="sponsor-logos-editor-head">
+          <span class="sponsor-logos-editor-title">Logotipos dos Patrocinadores (4 por linha no site)</span>
+        </div>
+        <div class="sponsor-spec-banner">
+          <strong>Tamanho especificado por logomarca:</strong> <strong>600 x 360 px</strong> (proporção horizontal <strong>5:3</strong>, ou quadrada até 600 x 600 px) · PNG sem fundo ou JPG/WebP até 2 MB. Todas são exibidas no mesmo tamanho e alinhadas (4 por linha no computador, 2 no celular).
+        </div>
+        <div class="sponsor-logos-controls">
+          <label class="btn btn-secondary btn-sm file-btn">
+            Enviar Logotipos (1 ou vários)
+            <input type="file" accept="image/*" multiple hidden data-sponsor-logos-file>
+          </label>
+          <div class="sponsor-logo-url-adder">
+            <input type="url" placeholder="Ou cole URL de uma logomarca (https://...)" data-sponsor-logo-url>
+            <button type="button" class="btn btn-ghost btn-sm" data-sponsor-logo-add>+ Adicionar URL</button>
+          </div>
+        </div>
+        <div class="sponsor-logos-admin-grid" data-sponsor-logos-grid></div>
       </div>
     `;
     dom.cmsSponsorTabsEditor.appendChild(card);
@@ -1504,6 +1668,12 @@ function renderCmsSponsorTabsEditor(subabas) {
     const urlInput = card.querySelector(`[data-sponsor-img="${index}"]`);
     const fileInput = card.querySelector(`[data-sponsor-file="${index}"]`);
     const clearBtn = card.querySelector(`[data-clear-sponsor-img="${index}"]`);
+    const logosFileInput = card.querySelector("[data-sponsor-logos-file]");
+    const logoUrlInput = card.querySelector("[data-sponsor-logo-url]");
+    const logoUrlAddBtn = card.querySelector("[data-sponsor-logo-add]");
+    const logosGrid = card.querySelector("[data-sponsor-logos-grid]");
+
+    renderSponsorLogosGrid(logosGrid, item.logos);
 
     urlInput.addEventListener("input", () => {
       const clean = sanitizeUrl(urlInput.value, "");
@@ -1524,6 +1694,25 @@ function renderCmsSponsorTabsEditor(subabas) {
       if (!file) return;
       await uploadCmsImageAsset(file, urlInput, previewImg, sponsorProgress, mediaBox);
       fileInput.value = "";
+    });
+
+    logosFileInput.addEventListener("change", async () => {
+      if (!logosFileInput.files?.length) return;
+      await uploadSponsorLogosBatch(logosFileInput.files, logosGrid, sponsorProgress);
+      logosFileInput.value = "";
+    });
+
+    logoUrlAddBtn.addEventListener("click", () => {
+      const clean = sanitizeUrl(logoUrlInput.value, "");
+      if (!clean) {
+        showToast("Informe uma URL válida (https://...) da logomarca.", "error");
+        logoUrlInput.focus();
+        return;
+      }
+      const current = collectSponsorLogosFromGrid(logosGrid);
+      current.push({ url: clean, nome: "", link: "" });
+      renderSponsorLogosGrid(logosGrid, current);
+      logoUrlInput.value = "";
     });
   });
 
@@ -1551,12 +1740,13 @@ function collectSponsorTabsFromDom() {
   const cards = dom.cmsSponsorTabsEditor.querySelectorAll(".editor-card");
   return Array.from(cards)
     .map((card, i) => {
-      const nome = card.querySelector(`[data-sponsor-nome="${i}"]`)?.value.trim() || "";
-      const titulo = card.querySelector(`[data-sponsor-titulo="${i}"]`)?.value.trim() || "";
-      const conteudo = card.querySelector(`[data-sponsor-conteudo="${i}"]`)?.value.trim() || "";
-      const imagemUrl = card.querySelector(`[data-sponsor-img="${i}"]`)?.value.trim() || "";
-      const ctaTexto = card.querySelector(`[data-sponsor-cta-texto="${i}"]`)?.value.trim() || "";
-      const ctaUrl = card.querySelector(`[data-sponsor-cta-url="${i}"]`)?.value.trim() || "";
+      const nome = card.querySelector("[data-sponsor-nome]")?.value.trim() || "";
+      const titulo = card.querySelector("[data-sponsor-titulo]")?.value.trim() || "";
+      const conteudo = card.querySelector("[data-sponsor-conteudo]")?.value.trim() || "";
+      const imagemUrl = card.querySelector("[data-sponsor-img]")?.value.trim() || "";
+      const ctaTexto = card.querySelector("[data-sponsor-cta-texto]")?.value.trim() || "";
+      const ctaUrl = card.querySelector("[data-sponsor-cta-url]")?.value.trim() || "";
+      const logos = collectSponsorLogosFromGrid(card.querySelector("[data-sponsor-logos-grid]"));
       return {
         id: card.dataset.sponsorId || slugifySponsorId(nome, i),
         nome,
@@ -1564,10 +1754,11 @@ function collectSponsorTabsFromDom() {
         conteudo,
         imagemUrl,
         ctaTexto,
-        ctaUrl
+        ctaUrl,
+        logos
       };
     })
-    .filter((item) => item.nome || item.titulo || item.conteudo);
+    .filter((item) => item.nome || item.titulo || item.conteudo || item.logos.length > 0);
 }
 
 function setupCmsHandlers() {
@@ -1601,7 +1792,8 @@ function setupCmsHandlers() {
       conteudo: "",
       imagemUrl: "",
       ctaTexto: "",
-      ctaUrl: ""
+      ctaUrl: "",
+      logos: []
     });
     renderCmsSponsorTabsEditor(subabas);
     dom.cmsSponsorTabsEditor.lastElementChild?.querySelector("[data-sponsor-nome]")?.focus();

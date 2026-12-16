@@ -8,7 +8,12 @@
  */
 
 import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js";
-import { getDefaultSiteContent, loadSiteContent, resolveEditableImageUrl } from "./site-content.js";
+import {
+  getDefaultSiteContent,
+  loadSiteContent,
+  normalizeSponsorLogos,
+  resolveEditableImageUrl
+} from "./site-content.js";
 import { initBackground3D } from "./bg-3d.js";
 import {
   buildWhatsAppLink,
@@ -626,6 +631,23 @@ function renderSponsorSection(info) {
   renderActiveSponsorSubtab(info, subabas);
 }
 
+function buildSponsorLogosGridHtml(logos) {
+  if (!logos.length) return "";
+  const cards = logos
+    .map((logo, idx) => {
+      const imgUrl = resolveEditableImageUrl(logo.url, logo.url, "f_auto,q_auto,w_600,c_limit");
+      const altText = logo.nome || `Patrocinador oficial ${idx + 1} TKST`;
+      const inner = `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(altText)}" loading="lazy" decoding="async">`;
+      if (logo.link) {
+        return `<a class="sponsor-logo-card sponsor-logo-link" href="${escapeHtml(logo.link)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(altText)}">${inner}</a>`;
+      }
+      return `<div class="sponsor-logo-card">${inner}</div>`;
+    })
+    .join("");
+
+  return `<div class="sponsor-logos-grid">${cards}</div>`;
+}
+
 function renderActiveSponsorSubtab(info, subabas) {
   const item = subabas[state.activeSponsorSubtabIdx];
   if (!item) return;
@@ -637,6 +659,8 @@ function renderActiveSponsorSubtab(info, subabas) {
     .split(/\n+/)
     .map((p) => p.trim())
     .filter(Boolean);
+  const logos = normalizeSponsorLogos(item.logos);
+  const logosGridHtml = buildSponsorLogosGridHtml(logos);
 
   const ctaLabel = (item.ctaTexto || "").trim();
   const customHref = sanitizeUrl(item.ctaUrl);
@@ -645,14 +669,31 @@ function renderActiveSponsorSubtab(info, subabas) {
     `Oss! Gostaria de saber mais sobre: ${item.nome || "Patrocínio TKST"}.`
   );
   const ctaHref = customHref || waHref;
+  const isLogosOnly = !paragraphs.length && !ctaLabel && !imgSrc;
+
+  if (isLogosOnly) {
+    dom.sponsorSubtabPanel.innerHTML = `
+      <div class="sponsor-stage sponsor-stage-logos-only">
+        <h3 class="sponsor-stage-title">${escapeHtml(item.titulo || item.nome || "")}</h3>
+        ${logosGridHtml}
+      </div>
+    `;
+    return;
+  }
 
   dom.sponsorSubtabPanel.innerHTML = `
     <div class="sponsor-stage ${imgSrc ? "sponsor-stage-with-img" : ""}">
       <div>
         <h3 class="sponsor-stage-title">${escapeHtml(item.titulo || item.nome || "")}</h3>
-        <div class="sponsor-stage-body">
-          ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
-        </div>
+        ${
+          paragraphs.length
+            ? `
+              <div class="sponsor-stage-body">
+                ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")}
+              </div>
+            `
+            : ""
+        }
         ${
           ctaLabel
             ? `
@@ -674,6 +715,7 @@ function renderActiveSponsorSubtab(info, subabas) {
           `
           : ""
       }
+      ${logosGridHtml ? `<div class="sponsor-stage-logos-wrap">${logosGridHtml}</div>` : ""}
     </div>
   `;
 }

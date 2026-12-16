@@ -60,7 +60,8 @@ export const CONFIG = {
         conteudo: "A Associação Tradicional Karatê-Dô Shotokan Tsuyoi (TKST) mantém três núcleos ativos de treinamento, formando crianças, jovens e adultos com foco em disciplina, respeito, saúde e alto rendimento.\n\nAo associar sua marca à TKST (CNPJ 48.028.952/0001-40, filiada à LBLA), sua empresa apoia diretamente a formação de novos atletas, a participação em campeonatos oficiais e a realização de exames de graduação abertos à comunidade.",
         imagemUrl: "./assets/images/dojo-training.jpg",
         ctaTexto: "Conversar sobre Parceria",
-        ctaUrl: ""
+        ctaUrl: "",
+        logos: []
       },
       {
         id: "sub-cotas",
@@ -69,16 +70,18 @@ export const CONFIG = {
         conteudo: "Oferecemos formatos flexíveis de patrocínio e apoio institucional para empresas e parceiros locais:\n\n- Exposição da marca em banners durante exames de faixa, seminários e eventos do calendário oficial.\n- Presença institucional neste portal oficial, nas galerias e divulgações digitais do Dojo.\n- Apoio direto a atletas de competição, kits de viagem, tatames e uniformes oficiais.",
         imagemUrl: "",
         ctaTexto: "Solicitar Proposta no WhatsApp",
-        ctaUrl: ""
+        ctaUrl: "",
+        logos: []
       },
       {
         id: "sub-parceiros",
-        nome: "Parceiros Oficiais",
-        titulo: "Empresas que Acreditam no Nosso Tatame",
-        conteudo: "Este espaço é dedicado às empresas, comércios e apoiadores que fortalecem o projeto da TKST.\n\nEntre em contato pelo nosso WhatsApp para cadastrar sua marca como patrocinador oficial desta temporada.",
+        nome: "Patrocinadores",
+        titulo: "Empresas que acreditam no nosso tatame",
+        conteudo: "",
         imagemUrl: "",
-        ctaTexto: "Quero Ser Patrocinador",
-        ctaUrl: ""
+        ctaTexto: "",
+        ctaUrl: "",
+        logos: []
       }
     ],
     contatoTitulo: "Unidades, Horários e Contato",

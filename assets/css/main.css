@@ -1578,6 +1578,75 @@ button {
   object-fit: cover;
 }
 
+.sponsor-stage-logos-only {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sponsor-stage-logos-only .sponsor-stage-title {
+  margin: 0;
+}
+
+.sponsor-stage-logos-wrap {
+  grid-column: 1 / -1;
+}
+
+.sponsor-logos-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+@media (min-width: 680px) {
+  .sponsor-logos-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
+
+.sponsor-logo-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  padding: clamp(10px, 1.8vw, 18px);
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-bottom: 2px solid var(--color-primary);
+  background: linear-gradient(155deg, #ffffff 0%, #f1f4f9 100%);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  transition:
+    transform var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+.sponsor-logo-link {
+  text-decoration: none;
+}
+
+.sponsor-logo-link:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-primary);
+  box-shadow: 0 12px 26px rgba(225, 29, 46, 0.22);
+}
+
+.sponsor-logo-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.sponsor-logo-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
 /* ============================================================================
    Skeletons, Empty States, Toast & Lightbox
    ============================================================================ */
