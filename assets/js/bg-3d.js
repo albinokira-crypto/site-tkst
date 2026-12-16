@@ -40,16 +40,16 @@ export async function initBackground3D(canvas) {
   );
   camera.position.set(0, 2.2, 11.5);
 
-  // Grade espacial em perspectiva (tatame cyber-futurista)
+  // Grade espacial em perspectiva (oculta a pedido para manter fotos de fundo limpas)
   const gridMain = new THREE.GridHelper(48, 34, 0xe11d2e, 0x1e2538);
   gridMain.position.set(0, -3.1, -6);
-  gridMain.material.transparent = true;
-  gridMain.material.opacity = 0.42;
+  gridMain.visible = false;
   scene.add(gridMain);
 
-  // Grupo orbital 3D posicionado a direita para harmonizar com a composicao do Hero
+  // Grupo orbital 3D (linhas ocultas para preservar apenas particulas de profundidade)
   const sculptureGroup = new THREE.Group();
   sculptureGroup.position.set(4.1, 0.35, -1.8);
+  sculptureGroup.visible = false;
   scene.add(sculptureGroup);
 
   const ringOuterGeo = new THREE.TorusGeometry(2.55, 0.018, 12, 96);

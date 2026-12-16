@@ -18,6 +18,14 @@ export const CONFIG = {
     videosBgUrl: "",
     patrocinadorBgUrl: "",
     contatoBgUrl: "",
+    tabBgConfig: {
+      inicio: { fit: "cover", pos: "center center", opacity: 45 },
+      eventos: { fit: "cover", pos: "center center", opacity: 32 },
+      fotos: { fit: "cover", pos: "center center", opacity: 32 },
+      videos: { fit: "cover", pos: "center center", opacity: 32 },
+      patrocinador: { fit: "cover", pos: "center center", opacity: 32 },
+      contato: { fit: "cover", pos: "center center", opacity: 32 }
+    },
     nomeCurto: "TKST",
     nomeCompleto: "Tradicional Karatê-Dô Shotokan Tsuyoi",
     subtitulo: "Filiado à LBLA",

@@ -444,6 +444,61 @@ textarea {
   gap: 14px;
 }
 
+.tab-bg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.tab-bg-card .media-edit-box {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.bg-framing-wrap {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: rgba(15, 18, 25, 0.72);
+}
+
+@media (min-width: 520px) {
+  .bg-framing-wrap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bg-opacity-group {
+    grid-column: 1 / -1;
+  }
+}
+
+.bg-opacity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bg-opacity-head strong {
+  font-size: 0.82rem;
+  color: var(--color-text);
+}
+
+.bg-opacity-group input[type="range"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
 @media (min-width: 900px) {
   .cms-subgrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

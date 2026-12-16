@@ -263,6 +263,18 @@ function applyTabBackground(tabName) {
     ? resolveEditableImageUrl(rawCustom, fallbackHero, "f_auto,q_auto,w_1600")
     : fallbackHero;
 
+  const bgCfg = (info.tabBgConfig && info.tabBgConfig[tabName]) || {};
+  const fit = bgCfg.fit === "contain" ? "contain" : "cover";
+  const pos = bgCfg.pos || "center center";
+  const defaultOpacity = tabName === "inicio" ? 45 : 32;
+  const opacityVal = Number.isFinite(Number(bgCfg.opacity))
+    ? Math.min(95, Math.max(10, Number(bgCfg.opacity)))
+    : defaultOpacity;
+
+  dom.heroBgImg.style.setProperty("--bg-fit", fit);
+  dom.heroBgImg.style.setProperty("--bg-pos", pos);
+  dom.heroBgImg.style.setProperty("--bg-opacity", String(opacityVal / 100));
+
   document.body.classList.toggle("has-custom-tab-bg", Boolean(rawCustom && tabName !== "inicio"));
 
   if (!targetSrc || dom.heroBgImg.dataset.bgSrc === targetSrc) return;
@@ -308,10 +320,18 @@ function hydrateSiteContent(info) {
   preloadTabBackgrounds(info);
   applyTabBackground(state.activeTab);
 
-  if (dom.headerDojoName) dom.headerDojoName.textContent = info.nomeCompleto;
+  if (dom.headerDojoName) {
+    const topName = (info.nomeCompleto || "").trim();
+    dom.headerDojoName.textContent = topName;
+    dom.headerDojoName.hidden = !topName;
+  }
   if (dom.headerDojoSub) {
     const subParts = [info.nomeCurto, info.subtitulo].filter(Boolean);
     dom.headerDojoSub.textContent = subParts.join(" · ");
+    dom.headerDojoSub.hidden = subParts.length === 0;
+  }
+  if (dom.brandHomeLink && info.nomeCompleto) {
+    dom.brandHomeLink.setAttribute("aria-label", `Voltar para a página inicial - ${info.nomeCompleto}`);
   }
 
   if (dom.heroEyebrow) dom.heroEyebrow.textContent = info.heroEyebrow;

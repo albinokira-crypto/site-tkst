@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#07080C">
 
   <link rel="icon" type="image/png" href="./assets/images/favicon.png">
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261215a">
-  <link rel="stylesheet" href="./assets/css/admin.css?v=20261215a">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261215d">
+  <link rel="stylesheet" href="./assets/css/admin.css?v=20261215d">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -389,7 +389,7 @@
           <!-- Bloco Imagens & Logo -->
           <div class="panel-card">
             <div class="panel-card-header">
-              <h2>Logo e Imagem Principal</h2>
+              <h2>Logo, Nome do Topo e Fundo Inicial</h2>
             </div>
 
             <div class="stack-form">
@@ -408,8 +408,24 @@
                 </div>
               </div>
 
+              <div class="field-group">
+                <label for="cmsNomeCompleto">Nome ao lado da Logo (Topo da Página)</label>
+                <input id="cmsNomeCompleto" type="text" placeholder="Ex: Tradicional Karatê-Dô Shotokan Tsuyoi (ou deixe vazio)">
+              </div>
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label for="cmsNomeCurto">Sigla no Topo</label>
+                  <input id="cmsNomeCurto" type="text" placeholder="Ex: TKST">
+                </div>
+                <div class="field-group">
+                  <label for="cmsSubtitulo">Subtítulo no Topo / Filiação</label>
+                  <input id="cmsSubtitulo" type="text" placeholder="Ex: Filiado à LBLA">
+                </div>
+              </div>
+
               <div class="media-edit-box">
-                <img id="cmsHeroPreview" src="./assets/images/hero-dojo.jpg" alt="Fundo atual do Hero" class="media-preview-hero">
+                <img id="cmsHeroPreview" src="./assets/images/hero-dojo.jpg" alt="Fundo atual da tela inicial" class="media-preview-hero">
                 <div class="media-edit-controls">
                   <label for="cmsHeroImgUrl">URL da Foto de Fundo (Aba Início / Padrão)</label>
                   <input id="cmsHeroImgUrl" type="text" placeholder="./assets/images/hero-dojo.jpg ou https://...">
@@ -422,6 +438,8 @@
                   </div>
                 </div>
               </div>
+
+              <div id="cmsInicioBgControls" class="bg-framing-wrap"></div>
 
               <div id="cmsUploadProgress" class="progress-box" hidden>
                 <div class="progress-meta">
@@ -444,29 +462,13 @@
             <div class="stack-form">
               <div class="field-row">
                 <div class="field-group">
-                  <label for="cmsNomeCompleto">Nome Oficial do Dojo (Topo)</label>
-                  <input id="cmsNomeCompleto" type="text" required>
-                </div>
-                <div class="field-group">
-                  <label for="cmsNomeCurto">Sigla</label>
-                  <input id="cmsNomeCurto" type="text">
-                </div>
-              </div>
-
-              <div class="field-row">
-                <div class="field-group">
-                  <label for="cmsSubtitulo">Filiação / Subtítulo</label>
-                  <input id="cmsSubtitulo" type="text">
-                </div>
-                <div class="field-group">
                   <label for="cmsCnpj">CNPJ</label>
                   <input id="cmsCnpj" type="text">
                 </div>
-              </div>
-
-              <div class="field-group">
-                <label for="cmsSensei">Sensei Responsável</label>
-                <input id="cmsSensei" type="text">
+                <div class="field-group">
+                  <label for="cmsSensei">Sensei Responsável</label>
+                  <input id="cmsSensei" type="text">
+                </div>
               </div>
 
               <div class="field-group">
@@ -748,6 +750,6 @@
 
   <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/admin.js?v=20261215a"></script>
+  <script type="module" src="./assets/js/admin.js?v=20261215d"></script>
 </body>
 </html>

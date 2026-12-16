@@ -49,13 +49,30 @@ export function mergeSiteContent(defaults, custom) {
       }
       return;
     }
+    if (key === "tabBgConfig" && defaults.tabBgConfig) {
+      const nextCfg = {};
+      Object.keys(defaults.tabBgConfig).forEach((tabKey) => {
+        const base = defaults.tabBgConfig[tabKey];
+        const inc = val && typeof val === "object" && val[tabKey] ? val[tabKey] : {};
+        const op = Number(inc.opacity);
+        nextCfg[tabKey] = {
+          fit: inc.fit === "contain" ? "contain" : "cover",
+          pos: typeof inc.pos === "string" && inc.pos.trim() ? inc.pos.trim() : base.pos,
+          opacity: Number.isFinite(op) ? Math.min(95, Math.max(10, op)) : base.opacity
+        };
+      });
+      merged.tabBgConfig = nextCfg;
+      return;
+    }
     if (typeof val === "string" && val.trim() !== "") {
       merged[key] = val.trim();
     }
   });
 
-  // Permite limpar links opcionais e fundos por aba explicitamente
+  // Permite limpar links opcionais, textos do topo e fundos por aba explicitamente
   [
+    "nomeCompleto",
+    "nomeCurto",
     "facebookUrl",
     "instagramUrl",
     "matriculaUrl",

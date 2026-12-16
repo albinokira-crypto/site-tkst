@@ -166,6 +166,7 @@ const dom = {
   cmsBgUploadText: document.getElementById("cmsBgUploadText"),
   cmsBgUploadPct: document.getElementById("cmsBgUploadPct"),
   cmsBgUploadBar: document.getElementById("cmsBgUploadBar"),
+  cmsInicioBgControls: document.getElementById("cmsInicioBgControls"),
   cmsTabBgsEditor: document.getElementById("cmsTabBgsEditor"),
   cmsSponsorTabsEditor: document.getElementById("cmsSponsorTabsEditor"),
   addSponsorSubtabBtn: document.getElementById("addSponsorSubtabBtn"),
@@ -1178,6 +1179,8 @@ function populateCmsForm(info) {
   dom.cmsFacebookUrl.value = info.facebookUrl || "";
   dom.cmsInstagramUrl.value = info.instagramUrl || "";
 
+  const bgCfg = info.tabBgConfig || {};
+  renderBgFramingControls(dom.cmsInicioBgControls, "inicio", bgCfg.inicio, 45);
   renderCmsTabBgsEditor(info);
   renderCmsSponsorTabsEditor(Array.isArray(info.patrocinadorSubabas) ? info.patrocinadorSubabas : []);
   renderCmsUnitsEditor(info.unidades || []);
@@ -1185,12 +1188,68 @@ function populateCmsForm(info) {
 }
 
 const TAB_BACKGROUND_DEFS = [
-  { key: "eventosBgUrl", label: "Aba Eventos" },
-  { key: "fotosBgUrl", label: "Aba Fotos" },
-  { key: "videosBgUrl", label: "Aba Vídeos" },
-  { key: "patrocinadorBgUrl", label: "Aba Área do Patrocinador" },
-  { key: "contatoBgUrl", label: "Aba Dojo & Contato" }
+  { key: "eventosBgUrl", tabKey: "eventos", label: "Aba Eventos" },
+  { key: "fotosBgUrl", tabKey: "fotos", label: "Aba Fotos" },
+  { key: "videosBgUrl", tabKey: "videos", label: "Aba Vídeos" },
+  { key: "patrocinadorBgUrl", tabKey: "patrocinador", label: "Aba Área do Patrocinador" },
+  { key: "contatoBgUrl", tabKey: "contato", label: "Aba Dojo & Contato" }
 ];
+
+function renderBgFramingControls(containerEl, tabKey, rawCfg, defaultOpacity = 32) {
+  if (!containerEl) return;
+  const cfg = rawCfg && typeof rawCfg === "object" ? rawCfg : {};
+  const fit = cfg.fit === "contain" ? "contain" : "cover";
+  const pos = cfg.pos || "center center";
+  const opacity = Number.isFinite(Number(cfg.opacity))
+    ? Math.min(95, Math.max(10, Number(cfg.opacity)))
+    : defaultOpacity;
+
+  containerEl.innerHTML = `
+    <div class="field-group">
+      <label for="bgFit-${tabKey}">Ajuste na Tela</label>
+      <select id="bgFit-${tabKey}" data-bg-fit="${tabKey}">
+        <option value="cover" ${fit === "cover" ? "selected" : ""}>Preencher tela toda (Cover)</option>
+        <option value="contain" ${fit === "contain" ? "selected" : ""}>Foto inteira sem cortar (Contain)</option>
+      </select>
+    </div>
+
+    <div class="field-group">
+      <label for="bgPos-${tabKey}">Enquadramento</label>
+      <select id="bgPos-${tabKey}" data-bg-pos="${tabKey}">
+        <option value="center center" ${pos === "center center" ? "selected" : ""}>Centro</option>
+        <option value="center top" ${pos === "center top" ? "selected" : ""}>Topo (bom para rostos)</option>
+        <option value="center bottom" ${pos === "center bottom" ? "selected" : ""}>Base</option>
+        <option value="left center" ${pos === "left center" ? "selected" : ""}>Esquerda</option>
+        <option value="right center" ${pos === "right center" ? "selected" : ""}>Direita</option>
+      </select>
+    </div>
+
+    <div class="field-group bg-opacity-group">
+      <div class="bg-opacity-head">
+        <label for="bgOp-${tabKey}">Visibilidade da Foto</label>
+        <strong data-bg-opacity-label="${tabKey}">${opacity}%</strong>
+      </div>
+      <input id="bgOp-${tabKey}" type="range" min="15" max="90" step="5" value="${opacity}" data-bg-opacity="${tabKey}">
+    </div>
+  `;
+
+  const rangeEl = containerEl.querySelector(`[data-bg-opacity="${tabKey}"]`);
+  const labelEl = containerEl.querySelector(`[data-bg-opacity-label="${tabKey}"]`);
+  rangeEl?.addEventListener("input", () => {
+    if (labelEl) labelEl.textContent = `${rangeEl.value}%`;
+  });
+}
+
+function collectBgFramingFromContainer(containerEl, tabKey, defaultOpacity = 32) {
+  const fit = containerEl?.querySelector(`[data-bg-fit="${tabKey}"]`)?.value === "contain" ? "contain" : "cover";
+  const pos = containerEl?.querySelector(`[data-bg-pos="${tabKey}"]`)?.value || "center center";
+  const opNum = Number(containerEl?.querySelector(`[data-bg-opacity="${tabKey}"]`)?.value);
+  return {
+    fit,
+    pos,
+    opacity: Number.isFinite(opNum) ? Math.min(95, Math.max(10, opNum)) : defaultOpacity
+  };
+}
 
 function renderCmsTabBgsEditor(info) {
   if (!dom.cmsTabBgsEditor) return;
@@ -1203,52 +1262,61 @@ function renderCmsTabBgsEditor(info) {
     bar: dom.cmsBgUploadBar
   };
 
+  const tabConfigs = info.tabBgConfig || {};
+
   TAB_BACKGROUND_DEFS.forEach((def) => {
     const rawVal = (info[def.key] || "").trim();
     const imgUrl = sanitizeUrl(rawVal, "");
     const inputId = `cmsBg-${def.key}`;
 
-    const box = document.createElement("div");
-    box.className = `media-edit-box ${imgUrl ? "" : "no-preview"}`.trim();
-    box.innerHTML = `
-      <img class="media-preview-hero" src="${escapeHtml(imgUrl)}" alt="Fundo da ${escapeHtml(def.label)}" data-tab-bg-preview="${def.key}" ${imgUrl ? "" : "hidden"}>
-      <div class="media-edit-controls">
-        <label for="${inputId}">${escapeHtml(def.label)}</label>
-        <input id="${inputId}" type="text" placeholder="Em branco = usa o fundo da tela inicial" value="${escapeHtml(rawVal)}" data-tab-bg-url="${def.key}">
-        <div class="inline-btn-row">
-          <label class="btn btn-secondary btn-sm file-btn">
-            Enviar Imagem (Upload)
-            <input type="file" accept="image/*" hidden data-tab-bg-file="${def.key}">
-          </label>
-          <button type="button" class="btn btn-ghost btn-sm" data-tab-bg-clear="${def.key}">Usar padrão</button>
+    const card = document.createElement("div");
+    card.className = "tab-bg-card";
+    card.innerHTML = `
+      <div class="media-edit-box ${imgUrl ? "" : "no-preview"}">
+        <img class="media-preview-hero" src="${escapeHtml(imgUrl)}" alt="Fundo da ${escapeHtml(def.label)}" data-tab-bg-preview="${def.key}" ${imgUrl ? "" : "hidden"}>
+        <div class="media-edit-controls">
+          <label for="${inputId}">${escapeHtml(def.label)}</label>
+          <input id="${inputId}" type="text" placeholder="Em branco = usa o fundo da tela inicial" value="${escapeHtml(rawVal)}" data-tab-bg-url="${def.key}">
+          <div class="inline-btn-row">
+            <label class="btn btn-secondary btn-sm file-btn">
+              Enviar Imagem (Upload)
+              <input type="file" accept="image/*" hidden data-tab-bg-file="${def.key}">
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" data-tab-bg-clear="${def.key}">Usar padrão</button>
+          </div>
         </div>
       </div>
+      <div class="bg-framing-wrap" data-tab-bg-framing="${def.tabKey}"></div>
     `;
-    dom.cmsTabBgsEditor.appendChild(box);
+    dom.cmsTabBgsEditor.appendChild(card);
 
-    const previewImg = box.querySelector(`[data-tab-bg-preview="${def.key}"]`);
-    const urlInput = box.querySelector(`[data-tab-bg-url="${def.key}"]`);
-    const fileInput = box.querySelector(`[data-tab-bg-file="${def.key}"]`);
-    const clearBtn = box.querySelector(`[data-tab-bg-clear="${def.key}"]`);
+    const mediaBox = card.querySelector(".media-edit-box");
+    const previewImg = card.querySelector(`[data-tab-bg-preview="${def.key}"]`);
+    const urlInput = card.querySelector(`[data-tab-bg-url="${def.key}"]`);
+    const fileInput = card.querySelector(`[data-tab-bg-file="${def.key}"]`);
+    const clearBtn = card.querySelector(`[data-tab-bg-clear="${def.key}"]`);
+    const framingWrap = card.querySelector(`[data-tab-bg-framing="${def.tabKey}"]`);
+
+    renderBgFramingControls(framingWrap, def.tabKey, tabConfigs[def.tabKey], 32);
 
     urlInput.addEventListener("input", () => {
       const clean = sanitizeUrl(urlInput.value, "");
       previewImg.src = clean;
       previewImg.hidden = !clean;
-      box.classList.toggle("no-preview", !clean);
+      mediaBox.classList.toggle("no-preview", !clean);
     });
 
     clearBtn.addEventListener("click", () => {
       urlInput.value = "";
       previewImg.src = "";
       previewImg.hidden = true;
-      box.classList.add("no-preview");
+      mediaBox.classList.add("no-preview");
     });
 
     fileInput.addEventListener("change", async () => {
       const file = fileInput.files?.[0];
       if (!file) return;
-      await uploadCmsImageAsset(file, urlInput, previewImg, progressEls, box);
+      await uploadCmsImageAsset(file, urlInput, previewImg, progressEls, mediaBox);
       fileInput.value = "";
     });
   });
@@ -1260,6 +1328,14 @@ function collectTabBackgroundsFromDom() {
     const input = dom.cmsTabBgsEditor?.querySelector(`[data-tab-bg-url="${def.key}"]`);
     result[def.key] = input ? input.value.trim() : "";
   });
+
+  const tabBgConfig = {
+    inicio: collectBgFramingFromContainer(dom.cmsInicioBgControls, "inicio", 45)
+  };
+  TAB_BACKGROUND_DEFS.forEach((def) => {
+    tabBgConfig[def.tabKey] = collectBgFramingFromContainer(dom.cmsTabBgsEditor, def.tabKey, 32);
+  });
+  result.tabBgConfig = tabBgConfig;
   return result;
 }
 
