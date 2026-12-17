@@ -63,7 +63,8 @@ export const CONFIG = {
         ctaTexto: "Conversar sobre Parceria",
         ctaUrl: "",
         logos: [],
-        necessidades: []
+        necessidades: [],
+        alunos: []
       },
       {
         id: "sub-cotas",
@@ -75,7 +76,8 @@ export const CONFIG = {
         ctaTexto: "Solicitar Proposta no WhatsApp",
         ctaUrl: "",
         logos: [],
-        necessidades: []
+        necessidades: [],
+        alunos: []
       },
       {
         id: "sub-parceiros",
@@ -87,7 +89,8 @@ export const CONFIG = {
         ctaTexto: "",
         ctaUrl: "",
         logos: [],
-        necessidades: []
+        necessidades: [],
+        alunos: []
       },
       {
         id: "sub-necessidades",
@@ -99,7 +102,21 @@ export const CONFIG = {
         ctaTexto: "",
         ctaUrl: "",
         logos: [],
-        necessidades: []
+        necessidades: [],
+        alunos: []
+      },
+      {
+        id: "sub-adote",
+        nome: "Adote um Aluno",
+        titulo: "Adote um Aluno do Nosso Dojo",
+        exibirConteudo: true,
+        conteudo: "Conheça atletas da TKST que buscam apoio para uniformes, exames de graduação, equipamentos ou competições.\n\nEscolha um aluno e clique para apoiar diretamente pelo WhatsApp.",
+        imagemUrl: "",
+        ctaTexto: "",
+        ctaUrl: "",
+        logos: [],
+        necessidades: [],
+        alunos: []
       }
     ],
     contatoTitulo: "Unidades, Horários e Contato",

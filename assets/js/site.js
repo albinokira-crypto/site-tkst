@@ -7,15 +7,16 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216j";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216k";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds,
+  normalizeSponsorStudents,
   resolveEditableImageUrl
-} from "./site-content.js?v=20261216j";
-import { initBackground3D } from "./bg-3d.js?v=20261216j";
+} from "./site-content.js?v=20261216k";
+import { initBackground3D } from "./bg-3d.js?v=20261216k";
 import {
   buildWhatsAppLink,
   escapeHtml,
@@ -28,7 +29,7 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sanitizeUrl
-} from "./media-utils.js?v=20261216j";
+} from "./media-utils.js?v=20261216k";
 
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;
@@ -658,39 +659,48 @@ function buildSponsorLogosGridHtml(logos) {
 const WA_NEED_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"></path><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"></path></svg>`;
 const CHECK_DONATED_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
 
+function buildSponsorStampHtml({ badgeText, logoUrl, sponsorName, ariaLabel, fallbackAlt }) {
+  const donorLogo = logoUrl
+    ? resolveEditableImageUrl(logoUrl, logoUrl, "f_auto,q_auto,w_400,c_limit")
+    : "";
+  const cleanName = String(sponsorName || "").trim();
+  return `
+    <div class="sponsor-need-donated-stamp" aria-label="${escapeHtml(ariaLabel)}">
+      ${
+        donorLogo
+          ? `
+            <div class="sponsor-need-donor-logo">
+              <img src="${escapeHtml(donorLogo)}" alt="${escapeHtml(cleanName || fallbackAlt)}" loading="lazy" decoding="async">
+            </div>
+          `
+          : ""
+      }
+      <div class="sponsor-need-donated-meta">
+        <span class="sponsor-need-donated-badge">${CHECK_DONATED_SVG}<span>${escapeHtml(badgeText)}</span></span>
+        ${cleanName ? `<span class="sponsor-need-donor-name">${escapeHtml(cleanName)}</span>` : ""}
+      </div>
+    </div>
+  `;
+}
+
 function buildSponsorNeedsListHtml(necessidades, whatsappNumero, subName) {
   if (!necessidades.length) return "";
   const rows = necessidades
     .map((need, idx) => {
       const itemNum = idx + 1;
       if (need.doado) {
-        const donorLogo = need.patrocinadorLogoUrl
-          ? resolveEditableImageUrl(
-              need.patrocinadorLogoUrl,
-              need.patrocinadorLogoUrl,
-              "f_auto,q_auto,w_400,c_limit"
-            )
-          : "";
         const donorName = (need.patrocinadorNome || "").trim();
         return `
           <li class="sponsor-need-row is-donated">
             <span class="sponsor-need-num" aria-label="Item ${itemNum} doado">${itemNum}</span>
             <div class="sponsor-need-desc">${escapeHtml(need.descricao)}</div>
-            <div class="sponsor-need-donated-stamp" aria-label="Item ${itemNum} já doado${donorName ? ` por ${escapeHtml(donorName)}` : ""}">
-              ${
-                donorLogo
-                  ? `
-                    <div class="sponsor-need-donor-logo">
-                      <img src="${escapeHtml(donorLogo)}" alt="${escapeHtml(donorName || `Patrocinador do item ${itemNum}`)}" loading="lazy" decoding="async">
-                    </div>
-                  `
-                  : ""
-              }
-              <div class="sponsor-need-donated-meta">
-                <span class="sponsor-need-donated-badge">${CHECK_DONATED_SVG}<span>Doado</span></span>
-                ${donorName ? `<span class="sponsor-need-donor-name">${escapeHtml(donorName)}</span>` : ""}
-              </div>
-            </div>
+            ${buildSponsorStampHtml({
+              badgeText: "Doado",
+              logoUrl: need.patrocinadorLogoUrl,
+              sponsorName: donorName,
+              ariaLabel: `Item ${itemNum} já doado${donorName ? ` por ${donorName}` : ""}`,
+              fallbackAlt: `Patrocinador do item ${itemNum}`
+            })}
           </li>
         `;
       }
@@ -729,6 +739,84 @@ function buildSponsorNeedsListHtml(necessidades, whatsappNumero, subName) {
   return `<ol class="sponsor-needs-list">${rows}</ol>`;
 }
 
+function buildSponsorAdoptListHtml(alunos, whatsappNumero) {
+  if (!alunos.length) return "";
+  const rows = alunos
+    .map((student, idx) => {
+      const photoUrl = sanitizeUrl(student.fotoUrl, "./assets/images/logo-tkst.png") || "./assets/images/logo-tkst.png";
+      const grad = student.graduacao || "Em formação";
+      const dojo = student.dojo || "TKST";
+
+      if (student.patrocinado) {
+        const donorName = (student.patrocinadorNome || "").trim();
+        return `
+          <li class="sponsor-adopt-card is-donated">
+            <div class="sponsor-adopt-photo-box">
+              <img src="${escapeHtml(photoUrl)}" alt="Foto de ${escapeHtml(student.nome)}" loading="lazy" decoding="async" onerror="this.src='./assets/images/logo-tkst.png'">
+            </div>
+            <div class="sponsor-adopt-info">
+              <div class="sponsor-adopt-name">${escapeHtml(student.nome)}</div>
+              <div class="sponsor-adopt-meta-line">
+                <span>${escapeHtml(dojo)}</span>
+                <span class="sponsor-adopt-sep" aria-hidden="true">|</span>
+                <span>${escapeHtml(grad)}</span>
+              </div>
+              <div class="sponsor-adopt-need-line">
+                <span class="sponsor-adopt-need-text">${escapeHtml(student.descricao)}</span>
+                ${student.valor ? `<span class="sponsor-adopt-valor-pill">${escapeHtml(student.valor)}</span>` : ""}
+              </div>
+            </div>
+            ${buildSponsorStampHtml({
+              badgeText: "Patrocinado",
+              logoUrl: student.patrocinadorLogoUrl,
+              sponsorName: donorName,
+              ariaLabel: `Aluno ${student.nome} já patrocinado${donorName ? ` por ${donorName}` : ""}`,
+              fallbackAlt: `Patrocinador de ${student.nome}`
+            })}
+          </li>
+        `;
+      }
+
+      const valueNote = student.valor ? ` (${student.valor})` : "";
+      const waHref = buildWhatsAppLink(
+        whatsappNumero,
+        `Oss! Gostaria de patrocinar o(a) aluno(a) ${student.nome} (${dojo} - ${grad}): ${student.descricao}${valueNote}.`
+      );
+      return `
+        <li class="sponsor-adopt-card">
+          <div class="sponsor-adopt-photo-box">
+            <img src="${escapeHtml(photoUrl)}" alt="Foto de ${escapeHtml(student.nome)}" loading="lazy" decoding="async" onerror="this.src='./assets/images/logo-tkst.png'">
+          </div>
+          <div class="sponsor-adopt-info">
+            <div class="sponsor-adopt-name">${escapeHtml(student.nome)}</div>
+            <div class="sponsor-adopt-meta-line">
+              <span>${escapeHtml(dojo)}</span>
+              <span class="sponsor-adopt-sep" aria-hidden="true">|</span>
+              <span>${escapeHtml(grad)}</span>
+            </div>
+            <div class="sponsor-adopt-need-line">
+              <span class="sponsor-adopt-need-text">${escapeHtml(student.descricao)}</span>
+              ${student.valor ? `<span class="sponsor-adopt-valor-pill">${escapeHtml(student.valor)}</span>` : ""}
+            </div>
+          </div>
+          <a
+            class="btn sponsor-need-wa-btn"
+            href="${escapeHtml(waHref)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Apadrinhar ${escapeHtml(student.nome || `aluno ${idx + 1}`)} no WhatsApp"
+          >
+            ${WA_NEED_ICON_SVG}
+            <span>Apadrinhar este Aluno</span>
+          </a>
+        </li>
+      `;
+    })
+    .join("");
+
+  return `<ul class="sponsor-adopt-list">${rows}</ul>`;
+}
+
 function renderActiveSponsorSubtab(info, subabas) {
   const item = subabas[state.activeSponsorSubtabIdx];
   if (!item) return;
@@ -746,11 +834,18 @@ function renderActiveSponsorSubtab(info, subabas) {
   const logos = normalizeSponsorLogos(item.logos);
   const logosGridHtml = buildSponsorLogosGridHtml(logos);
   const needs = normalizeSponsorNeeds(item.necessidades);
-  const isNeedsTab = item.id === "sub-necessidades" || /precis|necessid/i.test(String(item.nome || ""));
+  const alunos = normalizeSponsorStudents(item.alunos);
+  const isAdoptTab = item.id === "sub-adote" || /adote/i.test(String(item.nome || ""));
+  const isNeedsTab = !isAdoptTab && (item.id === "sub-necessidades" || /precis|necessid/i.test(String(item.nome || "")));
   const needsListHtml = needs.length
     ? buildSponsorNeedsListHtml(needs, info.whatsappNumero, item.nome || "Do que precisamos")
     : isNeedsTab
       ? '<div class="sponsor-needs-empty">Nenhum item cadastrado no momento. Em breve divulgaremos as necessidades do Dojo.</div>'
+      : "";
+  const adoptListHtml = alunos.length
+    ? buildSponsorAdoptListHtml(alunos, info.whatsappNumero)
+    : isAdoptTab
+      ? '<div class="sponsor-needs-empty">Nenhum aluno disponível para apadrinhamento no momento. Em breve atualizaremos a lista.</div>'
       : "";
 
   const ctaLabel = (item.ctaTexto || "").trim();
@@ -768,6 +863,7 @@ function renderActiveSponsorSubtab(info, subabas) {
         <h3 class="sponsor-stage-title">${escapeHtml(item.titulo || item.nome || "")}</h3>
         ${logosGridHtml}
         ${needsListHtml}
+        ${adoptListHtml}
       </div>
     `;
     return;
@@ -809,6 +905,7 @@ function renderActiveSponsorSubtab(info, subabas) {
       }
       ${logosGridHtml ? `<div class="sponsor-stage-logos-wrap">${logosGridHtml}</div>` : ""}
       ${needsListHtml ? `<div class="sponsor-stage-needs-wrap">${needsListHtml}</div>` : ""}
+      ${adoptListHtml ? `<div class="sponsor-stage-needs-wrap">${adoptListHtml}</div>` : ""}
     </div>
   `;
 }

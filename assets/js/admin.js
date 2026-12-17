@@ -6,18 +6,19 @@
  * - Abas: Eventos, Fotos, Videos + Personalizar Site (CMS completo) + Acessos (Equipe)
  */
 
-import { CONFIG } from "../../config.js?v=20261216j";
+import { CONFIG } from "../../config.js?v=20261216k";
 import {
   getSupabaseClient,
   isCloudinaryConfigured,
   isSupabaseConfigured
-} from "./supabase-client.js?v=20261216j";
+} from "./supabase-client.js?v=20261216k";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
-  normalizeSponsorNeeds
-} from "./site-content.js?v=20261216j";
+  normalizeSponsorNeeds,
+  normalizeSponsorStudents
+} from "./site-content.js?v=20261216k";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -27,7 +28,7 @@ import {
   getYouTubeThumbnailUrl,
   injectCloudinaryTransform,
   sanitizeUrl
-} from "./media-utils.js?v=20261216j";
+} from "./media-utils.js?v=20261216k";
 
 const state = {
   role: "auxiliar",
@@ -38,6 +39,10 @@ const state = {
   team: [],
   cmsContent: null,
   activeAdminSponsorIdx: -1,
+  dojobookStudents: [],
+  dojobookLoaded: false,
+  dojobookLoading: false,
+  dojobookError: "",
   photoFiles: [],
   videoFiles: [],
   youtubeQueue: [],
@@ -1154,6 +1159,151 @@ async function deleteVideo(id) {
 async function loadCmsTab() {
   state.cmsContent = await loadSiteContent();
   populateCmsForm(state.cmsContent);
+  void loadDojobookStudents({ silent: true });
+}
+
+async function loadDojobookStudents({ force = false, silent = false } = {}) {
+  if (state.dojobookLoading) return state.dojobookStudents;
+  if (state.dojobookLoaded && !force) {
+    syncAllAdoptPickers();
+    return state.dojobookStudents;
+  }
+
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  state.dojobookLoading = true;
+  state.dojobookError = "";
+  syncAllAdoptPickers();
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) {
+      throw new Error("Sessão expirada.");
+    }
+
+    const res = await fetch("/api/dojobook-alunos", {
+      method: "GET",
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json"
+      }
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload?.ok) {
+      throw new Error(payload?.error || `Erro HTTP ${res.status}`);
+    }
+
+    state.dojobookStudents = Array.isArray(payload.students) ? payload.students : [];
+    state.dojobookLoaded = true;
+    state.dojobookError = "";
+    syncDojobookDataIntoSavedCards();
+    if (!silent) {
+      showToast(`${state.dojobookStudents.length} aluno(s) carregado(s) do app TKST Dojô.`, "success");
+    }
+  } catch (err) {
+    state.dojobookError = err?.message || "Não foi possível conectar ao TKST Dojô.";
+    if (!silent) {
+      showToast(state.dojobookError, "error");
+    }
+  } finally {
+    state.dojobookLoading = false;
+    syncAllAdoptPickers();
+  }
+
+  return state.dojobookStudents;
+}
+
+function syncDojobookDataIntoSavedCards() {
+  if (!dom.cmsSponsorTabsEditor || !state.dojobookStudents.length) return;
+  const byId = new Map(state.dojobookStudents.map((s) => [s.id, s]));
+
+  dom.cmsSponsorTabsEditor.querySelectorAll("[data-adopt-row]").forEach((row) => {
+    const alunoId = row.dataset.adoptAlunoId || "";
+    const fresh = byId.get(alunoId);
+    if (!fresh) return;
+
+    row.dataset.adoptFotoUrl = fresh.fotoUrl || "";
+    const nameEl = row.querySelector("[data-adopt-nome]");
+    const dojoEl = row.querySelector("[data-adopt-dojo]");
+    const gradEl = row.querySelector("[data-adopt-grad]");
+    const photoEl = row.querySelector("[data-adopt-photo]");
+    if (nameEl) nameEl.textContent = fresh.nome;
+    if (dojoEl) dojoEl.textContent = fresh.dojo;
+    if (gradEl) gradEl.textContent = fresh.graduacao;
+    if (photoEl) {
+      photoEl.src = sanitizeUrl(fresh.fotoUrl, "./assets/images/logo-tkst.png") || "./assets/images/logo-tkst.png";
+    }
+  });
+}
+
+function syncAllAdoptPickers() {
+  if (!dom.cmsSponsorTabsEditor) return;
+  dom.cmsSponsorTabsEditor.querySelectorAll("[data-adopt-editor-wrap]").forEach((wrap) => {
+    const statusEl = wrap.querySelector("[data-adopt-sync-status]");
+    const searchInput = wrap.querySelector("[data-adopt-search]");
+    const selectEl = wrap.querySelector("[data-adopt-select]");
+    if (statusEl) {
+      if (state.dojobookLoading) {
+        statusEl.textContent = "Conectando ao app TKST Dojô...";
+      } else if (state.dojobookError) {
+        statusEl.textContent = state.dojobookError;
+      } else if (state.dojobookLoaded) {
+        statusEl.textContent = `${state.dojobookStudents.length} aluno(s) ativo(s) disponíveis no TKST Dojô`;
+      } else {
+        statusEl.textContent = "Aguardando lista do TKST Dojô...";
+      }
+    }
+    if (selectEl) {
+      populateAdoptSelectOptions(selectEl, searchInput?.value || "");
+    }
+  });
+}
+
+function populateAdoptSelectOptions(selectEl, queryText = "") {
+  if (!selectEl) return;
+  const previousVal = selectEl.value;
+  const q = String(queryText || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+  const filtered = state.dojobookStudents.filter((st) => {
+    if (!q) return true;
+    const hay = `${st.nome} ${st.dojo} ${st.graduacao}`
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (!state.dojobookStudents.length) {
+    selectEl.innerHTML = state.dojobookLoading
+      ? '<option value="">Carregando alunos do TKST Dojô...</option>'
+      : '<option value="">Clique em "Atualizar TKST Dojô" para carregar os alunos</option>';
+    return;
+  }
+
+  if (!filtered.length) {
+    selectEl.innerHTML = '<option value="">Nenhum aluno encontrado com esse filtro</option>';
+    return;
+  }
+
+  selectEl.innerHTML =
+    `<option value="">Selecione um aluno (${filtered.length})...</option>` +
+    filtered
+      .map(
+        (st) =>
+          `<option value="${escapeHtml(st.id)}">${escapeHtml(st.nome)} - ${escapeHtml(st.dojo)} (${escapeHtml(st.graduacao)})</option>`
+      )
+      .join("");
+
+  if (previousVal && filtered.some((st) => st.id === previousVal)) {
+    selectEl.value = previousVal;
+  }
 }
 
 function populateCmsForm(info) {
@@ -1525,6 +1675,32 @@ function collectSponsorNeedsFromList(listEl) {
     .filter(Boolean);
 }
 
+function collectSponsorStudentsFromList(listEl) {
+  if (!listEl) return [];
+  return Array.from(listEl.querySelectorAll("[data-adopt-row]"))
+    .map((rowEl) => {
+      const nome = rowEl.querySelector("[data-adopt-nome]")?.textContent.trim() || "";
+      const descricao = rowEl.querySelector("[data-adopt-desc]")?.value.trim() || "";
+      if (!nome && !descricao) return null;
+      return {
+        alunoId: rowEl.dataset.adoptAlunoId || "",
+        nome,
+        dojo: rowEl.querySelector("[data-adopt-dojo]")?.textContent.trim() || "TKST",
+        graduacao: rowEl.querySelector("[data-adopt-grad]")?.textContent.trim() || "",
+        fotoUrl: sanitizeUrl(rowEl.dataset.adoptFotoUrl || "", ""),
+        descricao,
+        valor: rowEl.querySelector("[data-adopt-valor]")?.value.trim() || "",
+        patrocinado: Boolean(rowEl.querySelector("[data-adopt-sponsored]")?.checked),
+        patrocinadorLogoUrl: sanitizeUrl(
+          rowEl.querySelector("[data-need-logo-url]")?.value.trim() || "",
+          ""
+        ),
+        patrocinadorNome: rowEl.querySelector("[data-need-sponsor-name]")?.value.trim() || ""
+      };
+    })
+    .filter(Boolean);
+}
+
 function refreshSponsorEditorBadges() {
   const navBtns = dom.cmsSponsorTabsEditor.querySelectorAll("[data-admin-sponsor-tab]");
   const cards = dom.cmsSponsorTabsEditor.querySelectorAll("[data-sponsor-card-idx]");
@@ -1532,7 +1708,8 @@ function refreshSponsorEditorBadges() {
     const subName = card.querySelector("[data-sponsor-nome]")?.value.trim() || `Sub-aba ${idx + 1}`;
     const logoCount = card.querySelectorAll("[data-logo-card]").length;
     const needCount = card.querySelectorAll("[data-need-row]").length;
-    const totalCount = logoCount + needCount;
+    const adoptCount = card.querySelectorAll("[data-adopt-row]").length;
+    const totalCount = logoCount + needCount + adoptCount;
     const active = idx === state.activeAdminSponsorIdx;
     card.hidden = !active;
 
@@ -1572,10 +1749,204 @@ function refreshSponsorEditorBadges() {
       if (countEl) {
         countEl.textContent = `${totalCount}`;
         countEl.classList.toggle("has-items", totalCount > 0);
-        navBtn.title = `${logoCount} logomarca(s) · ${needCount} item(ns)`;
+        navBtn.title = `${logoCount} logomarca(s) · ${needCount} item(ns) · ${adoptCount} aluno(s)`;
       }
     }
   });
+}
+
+function buildSponsorLinkControlsHtml({ toggleAttr, toggleLabel, checked, logoUrl, sponsorName, itemLabel }) {
+  const thumbUrl = logoUrl ? injectCloudinaryTransform(logoUrl, "f_auto,q_auto,w_320,c_limit") : "";
+  return `
+    <div class="sponsor-need-donation-box">
+      <label class="checkbox-inline sponsor-need-donated-toggle">
+        <input type="checkbox" ${toggleAttr} ${checked ? "checked" : ""}>
+        <span>${escapeHtml(toggleLabel)}</span>
+      </label>
+
+      <div class="sponsor-need-sponsor-controls" data-need-sponsor-controls ${checked ? "" : "hidden"}>
+        <div class="sponsor-need-logo-preview-box ${thumbUrl ? "" : "no-preview"}" data-need-logo-box>
+          <img src="${escapeHtml(thumbUrl)}" alt="Logo do patrocinador de ${escapeHtml(itemLabel)}" data-need-logo-preview ${thumbUrl ? "" : "hidden"}>
+          <span class="sponsor-need-logo-placeholder" ${thumbUrl ? "hidden" : ""}>Sem logo vinculada</span>
+        </div>
+
+        <div class="sponsor-need-sponsor-inputs">
+          <div class="sponsor-need-sponsor-pick-row">
+            <select class="sponsor-need-pick-logo" data-need-pick-logo aria-label="Escolher logomarca já cadastrada para ${escapeHtml(itemLabel)}"></select>
+            <label class="btn btn-secondary btn-sm file-btn">
+              Enviar Logo
+              <input type="file" accept="image/*" hidden data-need-logo-file>
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" data-clear-need-logo>Limpar Logo</button>
+          </div>
+          <div class="field-row">
+            <input type="text" placeholder="Nome do patrocinador (opcional)" value="${escapeHtml(sponsorName || "")}" data-need-sponsor-name aria-label="Nome do patrocinador de ${escapeHtml(itemLabel)}">
+            <input type="url" placeholder="Ou cole URL da logomarca (https://...)" value="${escapeHtml(logoUrl)}" data-need-logo-url aria-label="URL da logomarca de ${escapeHtml(itemLabel)}">
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function bindSponsorLinkControls(rowEl, toggleSelector, sponsorProgress) {
+  const toggleCheck = rowEl.querySelector(toggleSelector);
+  const sponsorControls = rowEl.querySelector("[data-need-sponsor-controls]");
+  const logoBox = rowEl.querySelector("[data-need-logo-box]");
+  const logoPreview = rowEl.querySelector("[data-need-logo-preview]");
+  const logoPlaceholder = rowEl.querySelector(".sponsor-need-logo-placeholder");
+  const pickSelect = rowEl.querySelector("[data-need-pick-logo]");
+  const fileInput = rowEl.querySelector("[data-need-logo-file]");
+  const clearBtn = rowEl.querySelector("[data-clear-need-logo]");
+  const sponsorNameInput = rowEl.querySelector("[data-need-sponsor-name]");
+  const logoUrlInput = rowEl.querySelector("[data-need-logo-url]");
+
+  const syncNeedLogoPreview = (raw) => {
+    const clean = sanitizeUrl(raw, "");
+    const thumb = clean ? injectCloudinaryTransform(clean, "f_auto,q_auto,w_320,c_limit") : "";
+    logoPreview.src = thumb;
+    logoPreview.hidden = !thumb;
+    logoPlaceholder.hidden = Boolean(thumb);
+    logoBox.classList.toggle("no-preview", !thumb);
+  };
+
+  toggleCheck.addEventListener("change", () => {
+    const checked = toggleCheck.checked;
+    rowEl.classList.toggle("is-donated", checked);
+    sponsorControls.hidden = !checked;
+    if (checked) syncAllNeedLogoSelectors();
+  });
+
+  pickSelect.addEventListener("change", () => {
+    const chosenUrl = sanitizeUrl(pickSelect.value, "");
+    if (!chosenUrl) return;
+    const chosenOpt = pickSelect.options[pickSelect.selectedIndex];
+    const poolNome = chosenOpt?.dataset?.poolNome || "";
+    logoUrlInput.value = chosenUrl;
+    syncNeedLogoPreview(chosenUrl);
+    if (poolNome && !sponsorNameInput.value.trim()) {
+      sponsorNameInput.value = poolNome;
+    }
+    pickSelect.value = "";
+  });
+
+  logoUrlInput.addEventListener("input", () => {
+    syncNeedLogoPreview(logoUrlInput.value);
+  });
+
+  clearBtn.addEventListener("click", () => {
+    logoUrlInput.value = "";
+    syncNeedLogoPreview("");
+  });
+
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const ok = await uploadCmsImageAsset(file, logoUrlInput, logoPreview, sponsorProgress, logoBox);
+    if (ok) {
+      syncNeedLogoPreview(logoUrlInput.value);
+      if (!sponsorNameInput.value.trim()) {
+        sponsorNameInput.value = formatFilenameAsTitle(file.name);
+      }
+    }
+    fileInput.value = "";
+  });
+}
+
+function renderSponsorStudentsList(listEl, alunos, progressEls = null) {
+  if (!listEl) return;
+  const list = normalizeSponsorStudents(alunos);
+  listEl.replaceChildren();
+
+  if (!list.length) {
+    listEl.innerHTML =
+      '<div class="admin-empty sponsor-needs-empty">Nenhum aluno selecionado ainda. Escolha um aluno do app TKST Dojô acima, preencha o que ele precisa e o valor.</div>';
+    refreshSponsorEditorBadges();
+    return;
+  }
+
+  const sponsorProgress = progressEls || {
+    wrap: dom.cmsSponsorUploadProgress,
+    text: dom.cmsSponsorUploadText,
+    pct: dom.cmsSponsorUploadPct,
+    bar: dom.cmsSponsorUploadBar
+  };
+
+  list.forEach((student, idx) => {
+    const photoSrc = sanitizeUrl(student.fotoUrl, "./assets/images/logo-tkst.png") || "./assets/images/logo-tkst.png";
+    const row = document.createElement("div");
+    row.className = `sponsor-adopt-admin-row ${student.patrocinado ? "is-donated" : ""}`;
+    row.dataset.adoptRow = "1";
+    row.dataset.adoptAlunoId = student.alunoId || "";
+    row.dataset.adoptFotoUrl = student.fotoUrl || "";
+    row.innerHTML = `
+      <div class="sponsor-adopt-admin-card-grid">
+        <div class="sponsor-adopt-photo-col">
+          <img
+            class="sponsor-adopt-admin-photo"
+            src="${escapeHtml(photoSrc)}"
+            alt="Foto de ${escapeHtml(student.nome)}"
+            data-adopt-photo
+            onerror="this.src='./assets/images/logo-tkst.png'"
+          >
+        </div>
+
+        <div class="sponsor-adopt-lines-col">
+          <div class="sponsor-adopt-line-1">
+            <strong class="sponsor-adopt-student-name" data-adopt-nome>${escapeHtml(student.nome)}</strong>
+            <div class="sponsor-need-admin-actions">
+              <button type="button" class="icon-mini-btn" data-move-adopt="${idx}" data-dir="-1" aria-label="Subir aluno ${idx + 1}" ${idx === 0 ? "disabled" : ""}>&#8593;</button>
+              <button type="button" class="icon-mini-btn" data-move-adopt="${idx}" data-dir="1" aria-label="Descer aluno ${idx + 1}" ${idx === list.length - 1 ? "disabled" : ""}>&#8595;</button>
+              <button type="button" class="text-btn" data-remove-adopt="${idx}">Remover</button>
+            </div>
+          </div>
+
+          <div class="sponsor-adopt-line-2">
+            <span class="sponsor-adopt-meta-pill">Dojo: <strong data-adopt-dojo>${escapeHtml(student.dojo || "TKST")}</strong></span>
+            <span class="sponsor-adopt-meta-pill">Graduação: <strong data-adopt-grad>${escapeHtml(student.graduacao || "Em formação")}</strong></span>
+          </div>
+
+          <div class="sponsor-adopt-line-3">
+            <input type="text" placeholder="Descrição do que precisa" value="${escapeHtml(student.descricao || "")}" data-adopt-desc aria-label="Descrição do que ${escapeHtml(student.nome)} precisa">
+            <input type="text" class="sponsor-adopt-valor-input" placeholder="Valor (ex: R$ 180,00)" value="${escapeHtml(student.valor || "")}" data-adopt-valor aria-label="Valor necessário para ${escapeHtml(student.nome)}">
+          </div>
+        </div>
+      </div>
+
+      ${buildSponsorLinkControlsHtml({
+        toggleAttr: "data-adopt-sponsored",
+        toggleLabel: 'Marcar como "Patrocinado" (trava com logo e selo no site)',
+        checked: student.patrocinado,
+        logoUrl: student.patrocinadorLogoUrl,
+        sponsorName: student.patrocinadorNome,
+        itemLabel: student.nome || `Aluno ${idx + 1}`
+      })}
+    `;
+    listEl.appendChild(row);
+    bindSponsorLinkControls(row, "[data-adopt-sponsored]", sponsorProgress);
+  });
+
+  listEl.querySelectorAll("[data-move-adopt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.moveAdopt);
+      const targetIdx = idx + Number(btn.dataset.dir);
+      const current = collectSponsorStudentsFromList(listEl);
+      if (targetIdx < 0 || targetIdx >= current.length) return;
+      [current[idx], current[targetIdx]] = [current[targetIdx], current[idx]];
+      renderSponsorStudentsList(listEl, current, sponsorProgress);
+    });
+  });
+
+  listEl.querySelectorAll("[data-remove-adopt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const current = collectSponsorStudentsFromList(listEl);
+      current.splice(Number(btn.dataset.removeAdopt), 1);
+      renderSponsorStudentsList(listEl, current, sponsorProgress);
+    });
+  });
+
+  syncAllNeedLogoSelectors();
+  refreshSponsorEditorBadges();
 }
 
 function renderSponsorNeedsList(listEl, necessidades, progressEls = null) {
@@ -1599,7 +1970,6 @@ function renderSponsorNeedsList(listEl, necessidades, progressEls = null) {
 
   list.forEach((item, idx) => {
     const logoUrl = sanitizeUrl(item.patrocinadorLogoUrl || "", "");
-    const thumbUrl = logoUrl ? injectCloudinaryTransform(logoUrl, "f_auto,q_auto,w_320,c_limit") : "";
     const row = document.createElement("div");
     row.className = `sponsor-need-admin-row ${item.doado ? "is-donated" : ""}`;
     row.dataset.needRow = "1";
@@ -1615,98 +1985,17 @@ function renderSponsorNeedsList(listEl, necessidades, progressEls = null) {
         <button type="button" class="text-btn" data-remove-need="${idx}">Remover</button>
       </div>
 
-      <div class="sponsor-need-donation-box">
-        <label class="checkbox-inline sponsor-need-donated-toggle">
-          <input type="checkbox" data-need-donated ${item.doado ? "checked" : ""}>
-          <span>Marcar como "Doado" (travar item com logo e selo no site)</span>
-        </label>
-
-        <div class="sponsor-need-sponsor-controls" data-need-sponsor-controls ${item.doado ? "" : "hidden"}>
-          <div class="sponsor-need-logo-preview-box ${thumbUrl ? "" : "no-preview"}" data-need-logo-box>
-            <img src="${escapeHtml(thumbUrl)}" alt="Logo do patrocinador do item ${idx + 1}" data-need-logo-preview ${thumbUrl ? "" : "hidden"}>
-            <span class="sponsor-need-logo-placeholder" ${thumbUrl ? "hidden" : ""}>Sem logo vinculada</span>
-          </div>
-
-          <div class="sponsor-need-sponsor-inputs">
-            <div class="sponsor-need-sponsor-pick-row">
-              <select class="sponsor-need-pick-logo" data-need-pick-logo aria-label="Escolher logomarca já cadastrada para o item ${idx + 1}"></select>
-              <label class="btn btn-secondary btn-sm file-btn">
-                Enviar Logo
-                <input type="file" accept="image/*" hidden data-need-logo-file>
-              </label>
-              <button type="button" class="btn btn-ghost btn-sm" data-clear-need-logo>Limpar Logo</button>
-            </div>
-            <div class="field-row">
-              <input type="text" placeholder="Nome do patrocinador / doador (opcional)" value="${escapeHtml(item.patrocinadorNome || "")}" data-need-sponsor-name aria-label="Nome do patrocinador do item ${idx + 1}">
-              <input type="url" placeholder="Ou cole URL da logomarca (https://...)" value="${escapeHtml(logoUrl)}" data-need-logo-url aria-label="URL da logomarca do item ${idx + 1}">
-            </div>
-          </div>
-        </div>
-      </div>
+      ${buildSponsorLinkControlsHtml({
+        toggleAttr: "data-need-donated",
+        toggleLabel: 'Marcar como "Doado" (travar item com logo e selo no site)',
+        checked: item.doado,
+        logoUrl,
+        sponsorName: item.patrocinadorNome,
+        itemLabel: `item ${idx + 1}`
+      })}
     `;
     listEl.appendChild(row);
-
-    const donatedCheck = row.querySelector("[data-need-donated]");
-    const sponsorControls = row.querySelector("[data-need-sponsor-controls]");
-    const logoBox = row.querySelector("[data-need-logo-box]");
-    const logoPreview = row.querySelector("[data-need-logo-preview]");
-    const logoPlaceholder = row.querySelector(".sponsor-need-logo-placeholder");
-    const pickSelect = row.querySelector("[data-need-pick-logo]");
-    const fileInput = row.querySelector("[data-need-logo-file]");
-    const clearBtn = row.querySelector("[data-clear-need-logo]");
-    const sponsorNameInput = row.querySelector("[data-need-sponsor-name]");
-    const logoUrlInput = row.querySelector("[data-need-logo-url]");
-
-    const syncNeedLogoPreview = (raw) => {
-      const clean = sanitizeUrl(raw, "");
-      const thumb = clean ? injectCloudinaryTransform(clean, "f_auto,q_auto,w_320,c_limit") : "";
-      logoPreview.src = thumb;
-      logoPreview.hidden = !thumb;
-      logoPlaceholder.hidden = Boolean(thumb);
-      logoBox.classList.toggle("no-preview", !thumb);
-    };
-
-    donatedCheck.addEventListener("change", () => {
-      const checked = donatedCheck.checked;
-      row.classList.toggle("is-donated", checked);
-      sponsorControls.hidden = !checked;
-      if (checked) syncAllNeedLogoSelectors();
-    });
-
-    pickSelect.addEventListener("change", () => {
-      const chosenUrl = sanitizeUrl(pickSelect.value, "");
-      if (!chosenUrl) return;
-      const chosenOpt = pickSelect.options[pickSelect.selectedIndex];
-      const poolNome = chosenOpt?.dataset?.poolNome || "";
-      logoUrlInput.value = chosenUrl;
-      syncNeedLogoPreview(chosenUrl);
-      if (poolNome && !sponsorNameInput.value.trim()) {
-        sponsorNameInput.value = poolNome;
-      }
-      pickSelect.value = "";
-    });
-
-    logoUrlInput.addEventListener("input", () => {
-      syncNeedLogoPreview(logoUrlInput.value);
-    });
-
-    clearBtn.addEventListener("click", () => {
-      logoUrlInput.value = "";
-      syncNeedLogoPreview("");
-    });
-
-    fileInput.addEventListener("change", async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      const ok = await uploadCmsImageAsset(file, logoUrlInput, logoPreview, sponsorProgress, logoBox);
-      if (ok) {
-        syncNeedLogoPreview(logoUrlInput.value);
-        if (!sponsorNameInput.value.trim()) {
-          sponsorNameInput.value = formatFilenameAsTitle(file.name);
-        }
-      }
-      fileInput.value = "";
-    });
+    bindSponsorLinkControls(row, "[data-need-donated]", sponsorProgress);
   });
 
   listEl.querySelectorAll("[data-move-need]").forEach((btn) => {
@@ -1914,7 +2203,10 @@ function renderCmsSponsorTabsEditor(subabas) {
   navBar.setAttribute("role", "tablist");
   navBar.setAttribute("aria-label", "Selecionar sub-aba para editar");
   subabas.forEach((sub, idx) => {
-    const count = normalizeSponsorLogos(sub.logos).length;
+    const count =
+      normalizeSponsorLogos(sub.logos).length +
+      normalizeSponsorNeeds(sub.necessidades).length +
+      normalizeSponsorStudents(sub.alunos).length;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `sponsor-admin-tab-btn ${idx === state.activeAdminSponsorIdx ? "is-active" : ""}`;
@@ -1923,11 +2215,12 @@ function renderCmsSponsorTabsEditor(subabas) {
     btn.dataset.adminSponsorTab = String(idx);
     btn.innerHTML = `
       <span data-nav-label>${escapeHtml(getSponsorSubtabLabel(sub, idx))}</span>
-      <span class="sponsor-admin-tab-count ${count > 0 ? "has-items" : ""}" data-nav-count title="Quantidade de logomarcas nesta sub-aba">${count}</span>
+      <span class="sponsor-admin-tab-count ${count > 0 ? "has-items" : ""}" data-nav-count>${count}</span>
     `;
     btn.addEventListener("click", () => {
       state.activeAdminSponsorIdx = idx;
       syncAllNeedLogoSelectors();
+      syncAllAdoptPickers();
       refreshSponsorEditorBadges();
     });
     navBar.appendChild(btn);
@@ -1946,8 +2239,10 @@ function renderCmsSponsorTabsEditor(subabas) {
     const tabLabel = getSponsorSubtabLabel(item, index);
     const logos = normalizeSponsorLogos(item.logos);
     const needs = normalizeSponsorNeeds(item.necessidades);
-    const isNeedsTab = item.id === "sub-necessidades" || /precis|necessid/i.test(String(item.nome || ""));
-    const isLogosTab = item.id === "sub-parceiros" || /patrocinador/i.test(String(item.nome || ""));
+    const alunos = normalizeSponsorStudents(item.alunos);
+    const isAdoptTab = item.id === "sub-adote" || /adote/i.test(String(item.nome || ""));
+    const isNeedsTab = !isAdoptTab && (item.id === "sub-necessidades" || /precis|necessid/i.test(String(item.nome || "")));
+    const isLogosTab = !isAdoptTab && !isNeedsTab && (item.id === "sub-parceiros" || /patrocinador/i.test(String(item.nome || "")));
     const showConteudo = item.exibirConteudo !== false;
 
     const logosBlockHtml = `
@@ -1990,6 +2285,52 @@ function renderCmsSponsorTabsEditor(subabas) {
       </div>
     `;
 
+    const adoptBlockHtml = `
+      <div class="sponsor-adopt-editor-section" data-adopt-editor-wrap>
+        <div class="sponsor-logos-editor-head">
+          <span class="sponsor-logos-editor-title">Alunos para Apadrinhamento ("Adote um Aluno" via TKST Dojô)</span>
+          <button type="button" class="btn btn-secondary btn-sm" data-refresh-dojobook>Atualizar Lista do TKST Dojô</button>
+        </div>
+        <p class="field-hint" data-adopt-sync-status>Carregando lista do app TKST Dojô...</p>
+
+        <div class="sponsor-adopt-composer">
+          <div class="field-row">
+            <div class="field-group">
+              <label for="adoptSearch-${index}">Buscar Aluno no TKST Dojô</label>
+              <input id="adoptSearch-${index}" type="search" placeholder="Digite nome, dojo ou faixa..." data-adopt-search>
+            </div>
+            <div class="field-group">
+              <label for="adoptSelect-${index}">Selecionar Aluno (Foto, Nome, Dojo e Graduação)</label>
+              <select id="adoptSelect-${index}" data-adopt-select></select>
+            </div>
+          </div>
+
+          <div class="sponsor-adopt-draft-card" data-adopt-draft-preview hidden>
+            <img class="sponsor-adopt-admin-photo" src="./assets/images/logo-tkst.png" alt="Foto do aluno selecionado" data-adopt-draft-photo onerror="this.src='./assets/images/logo-tkst.png'">
+            <div class="sponsor-adopt-lines-col">
+              <div class="sponsor-adopt-line-1">
+                <strong class="sponsor-adopt-student-name" data-adopt-draft-nome></strong>
+              </div>
+              <div class="sponsor-adopt-line-2">
+                <span class="sponsor-adopt-meta-pill">Dojo: <strong data-adopt-draft-dojo></strong></span>
+                <span class="sponsor-adopt-meta-pill">Graduação: <strong data-adopt-draft-grad></strong></span>
+              </div>
+              <div class="sponsor-adopt-line-3">
+                <input type="text" placeholder="Descrição do que precisa (ex: Quimono + exame)" data-adopt-draft-desc aria-label="Descrição do que o aluno precisa">
+                <input type="text" class="sponsor-adopt-valor-input" placeholder="Valor (ex: R$ 180,00)" data-adopt-draft-valor aria-label="Valor necessário para o aluno">
+              </div>
+            </div>
+          </div>
+
+          <div class="sponsor-adopt-composer-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-add-adopt>+ Adicionar Aluno na Aba</button>
+          </div>
+        </div>
+
+        <div class="sponsor-adopt-admin-list" data-sponsor-adopt-list></div>
+      </div>
+    `;
+
     const secondaryDetailsHtml = (label, innerHtml, openByDefault = false) => `
       <details class="sponsor-extra-details" ${openByDefault ? "open" : ""}>
         <summary>${escapeHtml(label)}</summary>
@@ -2026,7 +2367,12 @@ function renderCmsSponsorTabsEditor(subabas) {
     `;
 
     let featureBlocksHtml = "";
-    if (isNeedsTab) {
+    if (isAdoptTab) {
+      featureBlocksHtml = `
+        ${adoptBlockHtml}
+        ${secondaryDetailsHtml("Opções adicionais (imagem lateral, botão CTA ou extras)", `${mediaAndCtaHtml}${logosBlockHtml}${needsBlockHtml}`, Boolean(imgUrl || item.ctaTexto || logos.length || needs.length))}
+      `;
+    } else if (isNeedsTab) {
       featureBlocksHtml = `
         ${needsBlockHtml}
         ${secondaryDetailsHtml("Opções adicionais (imagem lateral, botão CTA ou logomarcas)", `${mediaAndCtaHtml}${logosBlockHtml}`, Boolean(imgUrl || item.ctaTexto || logos.length))}
@@ -2039,6 +2385,7 @@ function renderCmsSponsorTabsEditor(subabas) {
     } else {
       featureBlocksHtml = `
         ${mediaAndCtaHtml}
+        ${secondaryDetailsHtml(`Alunos nesta sub-aba (${alunos.length})`, adoptBlockHtml, alunos.length > 0)}
         ${secondaryDetailsHtml(`Logotipos nesta sub-aba (${logos.length})`, logosBlockHtml, logos.length > 0)}
         ${secondaryDetailsHtml(`Lista de necessidades nesta sub-aba (${needs.length})`, needsBlockHtml, needs.length > 0)}
       `;
@@ -2101,6 +2448,18 @@ function renderCmsSponsorTabsEditor(subabas) {
     const needDraftUrlInput = card.querySelector("[data-need-draft-url]");
     const addNeedBtn = card.querySelector("[data-add-need]");
     const needsList = card.querySelector("[data-sponsor-needs-list]");
+    const refreshDojobookBtn = card.querySelector("[data-refresh-dojobook]");
+    const adoptSearchInput = card.querySelector("[data-adopt-search]");
+    const adoptSelect = card.querySelector("[data-adopt-select]");
+    const adoptDraftPreview = card.querySelector("[data-adopt-draft-preview]");
+    const adoptDraftPhoto = card.querySelector("[data-adopt-draft-photo]");
+    const adoptDraftNome = card.querySelector("[data-adopt-draft-nome]");
+    const adoptDraftDojo = card.querySelector("[data-adopt-draft-dojo]");
+    const adoptDraftGrad = card.querySelector("[data-adopt-draft-grad]");
+    const adoptDraftDesc = card.querySelector("[data-adopt-draft-desc]");
+    const adoptDraftValor = card.querySelector("[data-adopt-draft-valor]");
+    const addAdoptBtn = card.querySelector("[data-add-adopt]");
+    const adoptList = card.querySelector("[data-sponsor-adopt-list]");
 
     const gridOptions = {
       subabas,
@@ -2121,6 +2480,76 @@ function renderCmsSponsorTabsEditor(subabas) {
 
     renderSponsorLogosGrid(logosGrid, item.logos, gridOptions);
     renderSponsorNeedsList(needsList, item.necessidades, sponsorProgress);
+    renderSponsorStudentsList(adoptList, item.alunos, sponsorProgress);
+
+    const syncDraftAdoptStudentPreview = () => {
+      if (!adoptSelect || !adoptDraftPreview) return;
+      const pickedId = adoptSelect.value;
+      const student = state.dojobookStudents.find((st) => st.id === pickedId);
+      if (!student) {
+        adoptDraftPreview.hidden = true;
+        return;
+      }
+      adoptDraftPhoto.src = sanitizeUrl(student.fotoUrl, "./assets/images/logo-tkst.png") || "./assets/images/logo-tkst.png";
+      adoptDraftNome.textContent = student.nome;
+      adoptDraftDojo.textContent = student.dojo;
+      adoptDraftGrad.textContent = student.graduacao;
+      adoptDraftPreview.hidden = false;
+    };
+
+    if (refreshDojobookBtn) {
+      refreshDojobookBtn.addEventListener("click", async () => {
+        refreshDojobookBtn.disabled = true;
+        await loadDojobookStudents({ force: true, silent: false });
+        syncDraftAdoptStudentPreview();
+        refreshDojobookBtn.disabled = false;
+      });
+    }
+
+    if (adoptSearchInput && adoptSelect) {
+      adoptSearchInput.addEventListener("input", () => {
+        populateAdoptSelectOptions(adoptSelect, adoptSearchInput.value);
+        syncDraftAdoptStudentPreview();
+      });
+      adoptSelect.addEventListener("change", syncDraftAdoptStudentPreview);
+    }
+
+    if (addAdoptBtn && adoptSelect && adoptList) {
+      addAdoptBtn.addEventListener("click", () => {
+        const pickedId = adoptSelect.value;
+        const student = state.dojobookStudents.find((st) => st.id === pickedId);
+        if (!student) {
+          showToast("Selecione primeiro um aluno da lista do TKST Dojô.", "error");
+          adoptSelect.focus();
+          return;
+        }
+        const descricao = adoptDraftDesc?.value.trim() || "";
+        const valor = adoptDraftValor?.value.trim() || "";
+        if (!descricao) {
+          showToast("Descreva o que este aluno precisa antes de adicionar.", "error");
+          adoptDraftDesc?.focus();
+          return;
+        }
+        const current = collectSponsorStudentsFromList(adoptList);
+        current.push({
+          alunoId: student.id,
+          nome: student.nome,
+          dojo: student.dojo,
+          graduacao: student.graduacao,
+          fotoUrl: student.fotoUrl,
+          descricao,
+          valor,
+          patrocinado: false,
+          patrocinadorLogoUrl: "",
+          patrocinadorNome: ""
+        });
+        renderSponsorStudentsList(adoptList, current, sponsorProgress);
+        if (adoptDraftDesc) adoptDraftDesc.value = "";
+        if (adoptDraftValor) adoptDraftValor.value = "";
+        adoptSelect.value = "";
+        syncDraftAdoptStudentPreview();
+      });
+    }
 
     const appendDraftNeed = () => {
       const descricao = needDraftInput.value.trim();
@@ -2229,6 +2658,7 @@ function renderCmsSponsorTabsEditor(subabas) {
     });
   });
 
+  syncAllAdoptPickers();
   refreshSponsorEditorBadges();
 }
 
@@ -2245,6 +2675,7 @@ function collectSponsorTabsFromDom() {
       const ctaUrl = card.querySelector("[data-sponsor-cta-url]")?.value.trim() || "";
       const logos = collectSponsorLogosFromGrid(card.querySelector("[data-sponsor-logos-grid]"));
       const necessidades = collectSponsorNeedsFromList(card.querySelector("[data-sponsor-needs-list]"));
+      const alunos = collectSponsorStudentsFromList(card.querySelector("[data-sponsor-adopt-list]"));
       return {
         id: card.dataset.sponsorId || slugifySponsorId(nome, i),
         nome,
@@ -2255,7 +2686,8 @@ function collectSponsorTabsFromDom() {
         ctaTexto,
         ctaUrl,
         logos,
-        necessidades
+        necessidades,
+        alunos
       };
     })
     .filter(
@@ -2264,7 +2696,8 @@ function collectSponsorTabsFromDom() {
         item.titulo ||
         item.conteudo ||
         item.logos.length > 0 ||
-        item.necessidades.length > 0
+        item.necessidades.length > 0 ||
+        item.alunos.length > 0
     );
 }
 
@@ -2302,7 +2735,8 @@ function setupCmsHandlers() {
       ctaTexto: "",
       ctaUrl: "",
       logos: [],
-      necessidades: []
+      necessidades: [],
+      alunos: []
     });
     state.activeAdminSponsorIdx = subabas.length - 1;
     renderCmsSponsorTabsEditor(subabas);
@@ -2358,6 +2792,7 @@ function setupCmsHandlers() {
       ...collectTabBackgroundsFromDom(),
       patrocinadorSubabas: collectSponsorTabsFromDom(),
       sponsorNeedsSeeded: true,
+      sponsorAdoptSeeded: true,
       unidades: collectUnitsFromDom(),
       horarios: collectSchedulesFromDom()
     };

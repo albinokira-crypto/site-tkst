@@ -4,7 +4,7 @@
  */
 
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { CONFIG } from "../../config.js?v=20261216j";
+import { CONFIG } from "../../config.js?v=20261216k";
 
 const PLACEHOLDER_MARKERS = ["SEU-PROJETO", "SUA_CHAVE", "SEU_CLOUD_NAME", "SEU_UPLOAD_PRESET"];
 

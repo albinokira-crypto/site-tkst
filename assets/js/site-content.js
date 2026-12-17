@@ -3,9 +3,9 @@
  * Garante fallback seguro para CONFIG.DOJO_INFO caso algum campo ainda nao tenha sido personalizado.
  */
 
-import { CONFIG } from "../../config.js?v=20261216j";
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216j";
-import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261216j";
+import { CONFIG } from "../../config.js?v=20261216k";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216k";
+import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261216k";
 
 export function getDefaultSiteContent() {
   return structuredClone(CONFIG.DOJO_INFO);
@@ -75,11 +75,39 @@ export function normalizeSponsorNeeds(rawNeeds) {
     .filter(Boolean);
 }
 
-export function normalizeSponsorSubtabs(subabas, { defaultSubabas = [], seedNeeds = false } = {}) {
+export function normalizeSponsorStudents(rawStudents) {
+  if (!Array.isArray(rawStudents)) return [];
+  return rawStudents
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") return null;
+      const nome = String(entry.nome || "").trim();
+      const descricao = String(entry.descricao || "").trim();
+      if (!nome && !descricao) return null;
+      return {
+        alunoId: String(entry.alunoId || "").trim(),
+        nome,
+        dojo: String(entry.dojo || "").trim() || "TKST",
+        graduacao: String(entry.graduacao || "").trim(),
+        fotoUrl: sanitizeUrl(entry.fotoUrl || "", ""),
+        descricao,
+        valor: String(entry.valor || "").trim(),
+        patrocinado: Boolean(entry.patrocinado),
+        patrocinadorLogoUrl: sanitizeUrl(entry.patrocinadorLogoUrl || "", ""),
+        patrocinadorNome: String(entry.patrocinadorNome || "").trim()
+      };
+    })
+    .filter(Boolean);
+}
+
+export function normalizeSponsorSubtabs(
+  subabas,
+  { defaultSubabas = [], seedNeeds = false, seedAdopt = false } = {}
+) {
   const list = Array.isArray(subabas) ? subabas : [];
   const normalized = list.map((item) => {
     const logos = normalizeSponsorLogos(item?.logos);
     const necessidades = normalizeSponsorNeeds(item?.necessidades);
+    const alunos = normalizeSponsorStudents(item?.alunos);
     const exibirConteudo = item?.exibirConteudo !== false;
     const isLegacyParceirosDefault =
       item?.id === "sub-parceiros" &&
@@ -98,7 +126,8 @@ export function normalizeSponsorSubtabs(subabas, { defaultSubabas = [], seedNeed
         ctaTexto: "",
         ctaUrl: "",
         logos: [],
-        necessidades
+        necessidades,
+        alunos
       };
     }
 
@@ -106,7 +135,8 @@ export function normalizeSponsorSubtabs(subabas, { defaultSubabas = [], seedNeed
       ...item,
       exibirConteudo,
       logos,
-      necessidades
+      necessidades,
+      alunos
     };
   });
 
@@ -121,7 +151,26 @@ export function normalizeSponsorSubtabs(subabas, { defaultSubabas = [], seedNeed
           ...structuredClone(defaultNeedsTab),
           exibirConteudo: defaultNeedsTab.exibirConteudo !== false,
           logos: normalizeSponsorLogos(defaultNeedsTab.logos),
-          necessidades: normalizeSponsorNeeds(defaultNeedsTab.necessidades)
+          necessidades: normalizeSponsorNeeds(defaultNeedsTab.necessidades),
+          alunos: normalizeSponsorStudents(defaultNeedsTab.alunos)
+        });
+      }
+    }
+  }
+
+  if (!seedAdopt && Array.isArray(defaultSubabas) && defaultSubabas.length) {
+    const hasAdoptTab = normalized.some(
+      (sub) => sub?.id === "sub-adote" || /adote um aluno/i.test(String(sub?.nome || ""))
+    );
+    if (!hasAdoptTab) {
+      const defaultAdoptTab = defaultSubabas.find((sub) => sub?.id === "sub-adote");
+      if (defaultAdoptTab) {
+        normalized.push({
+          ...structuredClone(defaultAdoptTab),
+          exibirConteudo: defaultAdoptTab.exibirConteudo !== false,
+          logos: normalizeSponsorLogos(defaultAdoptTab.logos),
+          necessidades: normalizeSponsorNeeds(defaultAdoptTab.necessidades),
+          alunos: normalizeSponsorStudents(defaultAdoptTab.alunos)
         });
       }
     }
@@ -140,7 +189,8 @@ export function mergeSiteContent(defaults, custom) {
         if (key === "patrocinadorSubabas") {
           merged[key] = normalizeSponsorSubtabs(val, {
             defaultSubabas: defaults.patrocinadorSubabas,
-            seedNeeds: custom.sponsorNeedsSeeded === true
+            seedNeeds: custom.sponsorNeedsSeeded === true,
+            seedAdopt: custom.sponsorAdoptSeeded === true
           });
         } else if (val.length > 0) {
           merged[key] = val;

@@ -6,6 +6,8 @@
  */
 
 const TKST_ALUNOS_SYNC_BASE = "https://tkst-alunos.pages.dev/api/firebase/sync_state";
+const SITE_SUPABASE_URL = "https://iqigfocjlcnppfibtvat.supabase.co";
+const SITE_SUPABASE_ANON_KEY = "sb_publishable_XUqZCZOC_Cgy-6Lf0uRuGA_ztDLuEWi";
 const FRESH_CACHE_SECONDS = 10;
 
 function withTimeoutSignal(ms) {
@@ -538,11 +540,146 @@ async function handleRankingApi(request, ctx) {
   }
 }
 
+function formatStudentGraduacao(graduacaoAtual, kyuDanAtual) {
+  const g = String(graduacaoAtual || "").trim();
+  const k = String(kyuDanAtual || "").trim();
+  if (!g) return k || "Em formação";
+  const base = /^faixa\b/i.test(g) ? g : `Faixa ${g}`;
+  return k ? `${base} (${k})` : base;
+}
+
+async function verifyMasterAdminToken(request) {
+  const authHeader = request.headers.get("Authorization") || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match ? match[1].trim() : "";
+  if (!token) {
+    return { ok: false, status: 401, error: "Token de acesso administrativo ausente." };
+  }
+
+  try {
+    const userRes = await fetch(`${SITE_SUPABASE_URL}/auth/v1/user`, {
+      signal: withTimeoutSignal(8000),
+      headers: {
+        apikey: SITE_SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${token}`
+      }
+    });
+    if (!userRes.ok) {
+      return { ok: false, status: 401, error: "Sessão administrativa inválida ou expirada." };
+    }
+    const userData = await userRes.json().catch(() => null);
+    const email = String(userData?.email || "").trim().toLowerCase();
+    if (!email) {
+      return { ok: false, status: 401, error: "Usuário administrativo sem e-mail válido." };
+    }
+
+    const adminRes = await fetch(
+      `${SITE_SUPABASE_URL}/rest/v1/administradores?email=eq.${encodeURIComponent(email)}&select=nivel,ativo&limit=1`,
+      {
+        signal: withTimeoutSignal(8000),
+        headers: {
+          apikey: SITE_SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${token}`
+        }
+      }
+    );
+    if (!adminRes.ok) {
+      return { ok: false, status: 403, error: "Não foi possível confirmar permissão de Mestre." };
+    }
+    const rows = await adminRes.json().catch(() => []);
+    const adminRow = Array.isArray(rows) ? rows[0] : null;
+    if (!adminRow || adminRow.ativo !== true || adminRow.nivel !== "master") {
+      return { ok: false, status: 403, error: "Acesso restrito ao Mestre Principal." };
+    }
+    return { ok: true, email };
+  } catch {
+    return { ok: false, status: 502, error: "Falha ao validar sessão administrativa." };
+  }
+}
+
+async function handleDojobookStudentsApi(request, env) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Allow-Headers": "Authorization, Content-Type"
+      }
+    });
+  }
+
+  if (request.method !== "GET") {
+    return buildJsonResponse({ ok: false, error: "Método não permitido." }, 405);
+  }
+
+  const auth = await verifyMasterAdminToken(request);
+  if (!auth.ok) {
+    return buildJsonResponse({ ok: false, error: auth.error }, auth.status);
+  }
+
+  const dbUrl = String(env?.DOJOBOOK_SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const dbKey = String(env?.DOJOBOOK_SUPABASE_SERVICE_KEY || "").trim();
+  if (!dbUrl || !dbKey) {
+    return buildJsonResponse(
+      { ok: false, error: "Integração com o app TKST Dojô não configurada no servidor." },
+      503
+    );
+  }
+
+  try {
+    const queryUrl =
+      `${dbUrl}/rest/v1/alunos` +
+      `?ativo=is.true&select=id,nome,graduacao_atual,kyu_dan_atual,foto_url,dojos(nome)&order=nome.asc&limit=500`;
+
+    const res = await fetch(queryUrl, {
+      signal: withTimeoutSignal(12000),
+      headers: {
+        apikey: dbKey,
+        Authorization: `Bearer ${dbKey}`,
+        Accept: "application/json"
+      }
+    });
+
+    if (!res.ok) {
+      return buildJsonResponse(
+        { ok: false, error: `Falha ao consultar o TKST Dojô (HTTP ${res.status}).` },
+        502
+      );
+    }
+
+    const rawRows = await res.json().catch(() => []);
+    const students = (Array.isArray(rawRows) ? rawRows : [])
+      .filter((row) => row && row.id && row.nome)
+      .map((row) => {
+        const dojoObj = Array.isArray(row.dojos) ? row.dojos[0] : row.dojos;
+        return {
+          id: String(row.id),
+          nome: String(row.nome || "").trim(),
+          dojo: String(dojoObj?.nome || "").trim() || "TKST",
+          graduacao: formatStudentGraduacao(row.graduacao_atual, row.kyu_dan_atual),
+          fotoUrl: String(row.foto_url || "").trim()
+        };
+      })
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+
+    return buildJsonResponse({ ok: true, total: students.length, students }, 200);
+  } catch {
+    return buildJsonResponse(
+      { ok: false, error: "Erro de conexão ao consultar os alunos do TKST Dojô." },
+      502
+    );
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/api/ranking") {
       return handleRankingApi(request, ctx);
+    }
+    if (url.pathname === "/api/dojobook-alunos") {
+      return handleDojobookStudentsApi(request, env);
     }
     return env.ASSETS.fetch(request);
   }

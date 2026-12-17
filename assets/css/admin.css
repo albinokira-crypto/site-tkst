@@ -739,14 +739,149 @@ textarea.is-content-hidden {
   }
 }
 
-.sponsor-needs-admin-list {
+.sponsor-needs-admin-list,
+.sponsor-adopt-admin-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 340px;
+  max-height: 360px;
   overflow-y: auto;
   padding-right: 2px;
   scrollbar-gutter: stable;
+}
+
+.sponsor-adopt-editor-section {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sponsor-adopt-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.sponsor-adopt-composer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sponsor-adopt-draft-card,
+.sponsor-adopt-admin-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.sponsor-adopt-draft-card {
+  flex-direction: row;
+  align-items: center;
+  background: var(--color-bg);
+}
+
+.sponsor-adopt-admin-card-grid {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 14px;
+  align-items: center;
+}
+
+.sponsor-adopt-photo-col {
+  width: 96px;
+}
+
+.sponsor-adopt-admin-photo {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+  object-fit: cover;
+  display: block;
+}
+
+.sponsor-adopt-lines-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sponsor-adopt-line-1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sponsor-adopt-student-name {
+  font-size: 1rem;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.sponsor-adopt-line-2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sponsor-adopt-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.sponsor-adopt-meta-pill strong {
+  color: var(--color-text);
+}
+
+.sponsor-adopt-line-3 {
+  display: grid;
+  grid-template-columns: 1fr 170px;
+  gap: 8px;
+}
+
+.sponsor-adopt-line-3 input {
+  padding: 7px 10px;
+  font-size: 0.82rem;
+}
+
+.sponsor-adopt-admin-row.is-donated {
+  border-color: rgba(22, 163, 74, 0.55);
+  background: rgba(22, 163, 74, 0.08);
+}
+
+@media (max-width: 640px) {
+  .sponsor-adopt-draft-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .sponsor-adopt-admin-card-grid,
+  .sponsor-adopt-line-3 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .sponsor-need-admin-row {
@@ -1463,6 +1598,7 @@ textarea.is-content-hidden {
 .video-queue-list,
 .sponsor-logos-admin-grid,
 .sponsor-needs-admin-list,
+.sponsor-adopt-admin-list,
 #adminPhotosList,
 #adminVideosList,
 #adminEventsList {
@@ -1474,6 +1610,7 @@ textarea.is-content-hidden {
 .video-queue-list::-webkit-scrollbar,
 .sponsor-logos-admin-grid::-webkit-scrollbar,
 .sponsor-needs-admin-list::-webkit-scrollbar,
+.sponsor-adopt-admin-list::-webkit-scrollbar,
 #adminPhotosList::-webkit-scrollbar,
 #adminVideosList::-webkit-scrollbar,
 #adminEventsList::-webkit-scrollbar {
@@ -1485,6 +1622,7 @@ textarea.is-content-hidden {
 .video-queue-list::-webkit-scrollbar-thumb,
 .sponsor-logos-admin-grid::-webkit-scrollbar-thumb,
 .sponsor-needs-admin-list::-webkit-scrollbar-thumb,
+.sponsor-adopt-admin-list::-webkit-scrollbar-thumb,
 #adminPhotosList::-webkit-scrollbar-thumb,
 #adminVideosList::-webkit-scrollbar-thumb,
 #adminEventsList::-webkit-scrollbar-thumb {
@@ -1496,6 +1634,7 @@ textarea.is-content-hidden {
 .video-queue-list::-webkit-scrollbar-track,
 .sponsor-logos-admin-grid::-webkit-scrollbar-track,
 .sponsor-needs-admin-list::-webkit-scrollbar-track,
+.sponsor-adopt-admin-list::-webkit-scrollbar-track,
 #adminPhotosList::-webkit-scrollbar-track,
 #adminVideosList::-webkit-scrollbar-track,
 #adminEventsList::-webkit-scrollbar-track {

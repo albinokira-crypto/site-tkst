@@ -1897,6 +1897,141 @@ button {
   }
 }
 
+.sponsor-adopt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.sponsor-adopt-card {
+  display: grid;
+  grid-template-columns: 108px 1fr auto;
+  gap: 18px;
+  align-items: center;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  border-left: 3px solid var(--color-primary);
+  background: rgba(22, 27, 38, 0.88);
+  transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+}
+
+.sponsor-adopt-card:hover {
+  border-color: var(--color-text-muted);
+  border-left-color: var(--color-primary);
+  background: rgba(29, 35, 50, 0.94);
+}
+
+.sponsor-adopt-card.is-donated {
+  border-color: rgba(22, 163, 74, 0.45);
+  border-left: 3px solid #16a34a;
+  background: rgba(15, 28, 22, 0.88);
+}
+
+.sponsor-adopt-photo-box {
+  width: 108px;
+  height: 108px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.sponsor-adopt-photo-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sponsor-adopt-info {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sponsor-adopt-name {
+  font-family: var(--font-display);
+  font-size: clamp(1.18rem, 2vw, 1.42rem);
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffffff;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.sponsor-adopt-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.sponsor-adopt-sep {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.sponsor-adopt-need-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.sponsor-adopt-need-text {
+  font-size: 0.94rem;
+  line-height: 1.45;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.sponsor-adopt-valor-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(225, 29, 46, 0.4);
+  background: var(--color-primary-soft);
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sponsor-adopt-card.is-donated .sponsor-adopt-valor-pill {
+  border-color: rgba(22, 163, 74, 0.45);
+  background: rgba(22, 163, 74, 0.16);
+}
+
+@media (max-width: 720px) {
+  .sponsor-adopt-card {
+    grid-template-columns: 84px 1fr;
+    align-items: start;
+    gap: 14px;
+  }
+
+  .sponsor-adopt-photo-box {
+    width: 84px;
+    height: 84px;
+  }
+
+  .sponsor-adopt-card .sponsor-need-wa-btn,
+  .sponsor-adopt-card .sponsor-need-donated-stamp {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+
 /* ============================================================================
    Skeletons, Empty States, Toast & Lightbox
    ============================================================================ */
