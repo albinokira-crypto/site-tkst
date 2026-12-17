@@ -6,18 +6,18 @@
  * - Abas: Eventos, Fotos, Videos + Personalizar Site (CMS completo) + Acessos (Equipe)
  */
 
-import { CONFIG } from "../../config.js?v=20261216i";
+import { CONFIG } from "../../config.js?v=20261216j";
 import {
   getSupabaseClient,
   isCloudinaryConfigured,
   isSupabaseConfigured
-} from "./supabase-client.js?v=20261216i";
+} from "./supabase-client.js?v=20261216j";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds
-} from "./site-content.js?v=20261216i";
+} from "./site-content.js?v=20261216j";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -27,7 +27,7 @@ import {
   getYouTubeThumbnailUrl,
   injectCloudinaryTransform,
   sanitizeUrl
-} from "./media-utils.js?v=20261216i";
+} from "./media-utils.js?v=20261216j";
 
 const state = {
   role: "auxiliar",
@@ -1510,6 +1510,10 @@ function collectSponsorNeedsFromList(listEl) {
       if (!descricao) return null;
       return {
         descricao,
+        produtoUrl: sanitizeUrl(
+          rowEl.querySelector("[data-need-product-url]")?.value.trim() || "",
+          ""
+        ),
         doado: Boolean(rowEl.querySelector("[data-need-donated]")?.checked),
         patrocinadorLogoUrl: sanitizeUrl(
           rowEl.querySelector("[data-need-logo-url]")?.value.trim() || "",
@@ -1601,7 +1605,10 @@ function renderSponsorNeedsList(listEl, necessidades, progressEls = null) {
     row.dataset.needRow = "1";
     row.innerHTML = `
       <span class="sponsor-need-admin-num" title="Item número ${idx + 1}">${idx + 1}</span>
-      <textarea class="sponsor-need-admin-input" rows="2" placeholder="Descreva este item..." data-need-text aria-label="Descrição do item ${idx + 1}">${escapeHtml(item.descricao)}</textarea>
+      <div class="sponsor-need-main-fields">
+        <textarea class="sponsor-need-admin-input" rows="2" placeholder="Descreva este item..." data-need-text aria-label="Descrição do item ${idx + 1}">${escapeHtml(item.descricao)}</textarea>
+        <input type="url" class="sponsor-need-product-url-input" placeholder="Link do produto para o patrocinador (opcional: https://...)" value="${escapeHtml(item.produtoUrl || "")}" data-need-product-url aria-label="Link opcional do produto para o item ${idx + 1}">
+      </div>
       <div class="sponsor-need-admin-actions">
         <button type="button" class="icon-mini-btn" data-move-need="${idx}" data-dir="-1" aria-label="Subir item ${idx + 1}" ${idx === 0 ? "disabled" : ""}>&#8593;</button>
         <button type="button" class="icon-mini-btn" data-move-need="${idx}" data-dir="1" aria-label="Descer item ${idx + 1}" ${idx === list.length - 1 ? "disabled" : ""}>&#8595;</button>
@@ -1973,7 +1980,10 @@ function renderCmsSponsorTabsEditor(subabas) {
         </div>
         <p class="field-hint">Cada item recebe numeração crescente automática (1, 2, 3...) e aparece no site com o botão de WhatsApp "Ajude com este Item".</p>
         <div class="sponsor-need-composer">
-          <textarea rows="2" placeholder="Descreva aqui o que o dojo precisa (ex: 10 pares de protetores de mão e pé para competição)..." data-need-draft aria-label="Descrição do novo item necessário"></textarea>
+          <div class="sponsor-need-composer-fields">
+            <textarea rows="2" placeholder="Descreva aqui o que o dojo precisa (ex: 10 pares de protetores de mão e pé para competição)..." data-need-draft aria-label="Descrição do novo item necessário"></textarea>
+            <input type="url" placeholder="Link do produto de referência (opcional: https://...)" data-need-draft-url aria-label="Link opcional do produto">
+          </div>
           <button type="button" class="btn btn-secondary btn-sm" data-add-need>+ Adicionar Item</button>
         </div>
         <div class="sponsor-needs-admin-list" data-sponsor-needs-list></div>
@@ -2088,6 +2098,7 @@ function renderCmsSponsorTabsEditor(subabas) {
     const logoUrlAddBtn = card.querySelector("[data-sponsor-logo-add]");
     const logosGrid = card.querySelector("[data-sponsor-logos-grid]");
     const needDraftInput = card.querySelector("[data-need-draft]");
+    const needDraftUrlInput = card.querySelector("[data-need-draft-url]");
     const addNeedBtn = card.querySelector("[data-add-need]");
     const needsList = card.querySelector("[data-sponsor-needs-list]");
 
@@ -2118,10 +2129,24 @@ function renderCmsSponsorTabsEditor(subabas) {
         needDraftInput.focus();
         return;
       }
+      const rawUrl = needDraftUrlInput?.value.trim() || "";
+      const produtoUrl = rawUrl ? sanitizeUrl(rawUrl, "") : "";
+      if (rawUrl && !produtoUrl) {
+        showToast("Informe um link válido começando com https:// ou http://", "error");
+        needDraftUrlInput.focus();
+        return;
+      }
       const current = collectSponsorNeedsFromList(needsList);
-      current.push({ descricao, doado: false, patrocinadorLogoUrl: "", patrocinadorNome: "" });
+      current.push({
+        descricao,
+        produtoUrl,
+        doado: false,
+        patrocinadorLogoUrl: "",
+        patrocinadorNome: ""
+      });
       renderSponsorNeedsList(needsList, current, sponsorProgress);
       needDraftInput.value = "";
+      if (needDraftUrlInput) needDraftUrlInput.value = "";
       needDraftInput.focus();
     };
 

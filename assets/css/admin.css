@@ -720,6 +720,19 @@ textarea.is-content-hidden {
   align-items: start;
 }
 
+.sponsor-need-composer-fields,
+.sponsor-need-main-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sponsor-need-product-url-input {
+  padding: 7px 10px;
+  font-size: 0.8rem;
+}
+
 @media (min-width: 640px) {
   .sponsor-need-composer {
     grid-template-columns: 1fr auto;

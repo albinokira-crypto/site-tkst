@@ -7,15 +7,15 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216i";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216j";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds,
   resolveEditableImageUrl
-} from "./site-content.js?v=20261216i";
-import { initBackground3D } from "./bg-3d.js?v=20261216i";
+} from "./site-content.js?v=20261216j";
+import { initBackground3D } from "./bg-3d.js?v=20261216j";
 import {
   buildWhatsAppLink,
   escapeHtml,
@@ -28,7 +28,7 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sanitizeUrl
-} from "./media-utils.js?v=20261216i";
+} from "./media-utils.js?v=20261216j";
 
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;
@@ -695,6 +695,7 @@ function buildSponsorNeedsListHtml(necessidades, whatsappNumero, subName) {
         `;
       }
 
+      const productHref = need.produtoUrl ? sanitizeUrl(need.produtoUrl, "") : "";
       const waHref = buildWhatsAppLink(
         whatsappNumero,
         `Oss! Gostaria de ajudar o Dojo TKST com o item ${itemNum} (${subName}): ${need.descricao}`
@@ -702,7 +703,14 @@ function buildSponsorNeedsListHtml(necessidades, whatsappNumero, subName) {
       return `
         <li class="sponsor-need-row">
           <span class="sponsor-need-num" aria-label="Item ${itemNum}">${itemNum}</span>
-          <div class="sponsor-need-desc">${escapeHtml(need.descricao)}</div>
+          <div class="sponsor-need-content">
+            <div class="sponsor-need-desc">${escapeHtml(need.descricao)}</div>
+            ${
+              productHref
+                ? `<a class="sponsor-need-product-link" href="${escapeHtml(productHref)}" target="_blank" rel="noopener noreferrer" aria-label="Ver produto do item ${itemNum}">Ver produto &#8599;</a>`
+                : ""
+            }
+          </div>
           <a
             class="btn sponsor-need-wa-btn"
             href="${escapeHtml(waHref)}"
