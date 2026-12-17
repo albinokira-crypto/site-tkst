@@ -769,6 +769,92 @@ textarea.is-content-hidden {
   background: var(--color-surface);
 }
 
+.sponsor-adopt-autocomplete-wrap {
+  position: relative;
+}
+
+.sponsor-adopt-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.sponsor-adopt-search-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sponsor-adopt-suggestions {
+  margin-top: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  z-index: 5;
+}
+
+.sponsor-adopt-suggestion-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.sponsor-adopt-suggestion-btn:last-child {
+  border-bottom: 0;
+}
+
+.sponsor-adopt-suggestion-btn:hover,
+.sponsor-adopt-suggestion-btn.is-highlighted {
+  background: rgba(225, 29, 46, 0.14);
+}
+
+.sponsor-adopt-suggestion-btn img {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.sponsor-adopt-suggestion-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sponsor-adopt-suggestion-text strong {
+  font-size: 0.88rem;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+.sponsor-adopt-suggestion-text span {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.sponsor-adopt-suggestion-empty {
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+
 .sponsor-adopt-composer-actions {
   display: flex;
   justify-content: flex-end;
@@ -1599,6 +1685,7 @@ textarea.is-content-hidden {
 .sponsor-logos-admin-grid,
 .sponsor-needs-admin-list,
 .sponsor-adopt-admin-list,
+.sponsor-adopt-suggestions,
 #adminPhotosList,
 #adminVideosList,
 #adminEventsList {
@@ -1611,6 +1698,7 @@ textarea.is-content-hidden {
 .sponsor-logos-admin-grid::-webkit-scrollbar,
 .sponsor-needs-admin-list::-webkit-scrollbar,
 .sponsor-adopt-admin-list::-webkit-scrollbar,
+.sponsor-adopt-suggestions::-webkit-scrollbar,
 #adminPhotosList::-webkit-scrollbar,
 #adminVideosList::-webkit-scrollbar,
 #adminEventsList::-webkit-scrollbar {
@@ -1623,6 +1711,7 @@ textarea.is-content-hidden {
 .sponsor-logos-admin-grid::-webkit-scrollbar-thumb,
 .sponsor-needs-admin-list::-webkit-scrollbar-thumb,
 .sponsor-adopt-admin-list::-webkit-scrollbar-thumb,
+.sponsor-adopt-suggestions::-webkit-scrollbar-thumb,
 #adminPhotosList::-webkit-scrollbar-thumb,
 #adminVideosList::-webkit-scrollbar-thumb,
 #adminEventsList::-webkit-scrollbar-thumb {
@@ -1635,6 +1724,7 @@ textarea.is-content-hidden {
 .sponsor-logos-admin-grid::-webkit-scrollbar-track,
 .sponsor-needs-admin-list::-webkit-scrollbar-track,
 .sponsor-adopt-admin-list::-webkit-scrollbar-track,
+.sponsor-adopt-suggestions::-webkit-scrollbar-track,
 #adminPhotosList::-webkit-scrollbar-track,
 #adminVideosList::-webkit-scrollbar-track,
 #adminEventsList::-webkit-scrollbar-track {

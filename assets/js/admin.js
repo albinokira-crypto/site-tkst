@@ -6,19 +6,19 @@
  * - Abas: Eventos, Fotos, Videos + Personalizar Site (CMS completo) + Acessos (Equipe)
  */
 
-import { CONFIG } from "../../config.js?v=20261216k";
+import { CONFIG } from "../../config.js?v=20261216l";
 import {
   getSupabaseClient,
   isCloudinaryConfigured,
   isSupabaseConfigured
-} from "./supabase-client.js?v=20261216k";
+} from "./supabase-client.js?v=20261216l";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds,
   normalizeSponsorStudents
-} from "./site-content.js?v=20261216k";
+} from "./site-content.js?v=20261216l";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -28,7 +28,7 @@ import {
   getYouTubeThumbnailUrl,
   injectCloudinaryTransform,
   sanitizeUrl
-} from "./media-utils.js?v=20261216k";
+} from "./media-utils.js?v=20261216l";
 
 const state = {
   role: "auxiliar",
@@ -1239,12 +1239,29 @@ function syncDojobookDataIntoSavedCards() {
   });
 }
 
+function filterDojobookStudents(queryText = "") {
+  const q = String(queryText || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+  if (!q) return state.dojobookStudents;
+  return state.dojobookStudents.filter((st) => {
+    const hay = `${st.nome} ${st.dojo} ${st.graduacao}`
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    return hay.includes(q);
+  });
+}
+
 function syncAllAdoptPickers() {
   if (!dom.cmsSponsorTabsEditor) return;
   dom.cmsSponsorTabsEditor.querySelectorAll("[data-adopt-editor-wrap]").forEach((wrap) => {
     const statusEl = wrap.querySelector("[data-adopt-sync-status]");
     const searchInput = wrap.querySelector("[data-adopt-search]");
-    const selectEl = wrap.querySelector("[data-adopt-select]");
+    const suggestionsEl = wrap.querySelector("[data-adopt-suggestions]");
     if (statusEl) {
       if (state.dojobookLoading) {
         statusEl.textContent = "Conectando ao app TKST Dojô...";
@@ -1256,54 +1273,10 @@ function syncAllAdoptPickers() {
         statusEl.textContent = "Aguardando lista do TKST Dojô...";
       }
     }
-    if (selectEl) {
-      populateAdoptSelectOptions(selectEl, searchInput?.value || "");
+    if (suggestionsEl && !suggestionsEl.hidden) {
+      suggestionsEl.dispatchEvent(new CustomEvent("adopt:refresh", { detail: searchInput?.value || "" }));
     }
   });
-}
-
-function populateAdoptSelectOptions(selectEl, queryText = "") {
-  if (!selectEl) return;
-  const previousVal = selectEl.value;
-  const q = String(queryText || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-
-  const filtered = state.dojobookStudents.filter((st) => {
-    if (!q) return true;
-    const hay = `${st.nome} ${st.dojo} ${st.graduacao}`
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-    return hay.includes(q);
-  });
-
-  if (!state.dojobookStudents.length) {
-    selectEl.innerHTML = state.dojobookLoading
-      ? '<option value="">Carregando alunos do TKST Dojô...</option>'
-      : '<option value="">Clique em "Atualizar TKST Dojô" para carregar os alunos</option>';
-    return;
-  }
-
-  if (!filtered.length) {
-    selectEl.innerHTML = '<option value="">Nenhum aluno encontrado com esse filtro</option>';
-    return;
-  }
-
-  selectEl.innerHTML =
-    `<option value="">Selecione um aluno (${filtered.length})...</option>` +
-    filtered
-      .map(
-        (st) =>
-          `<option value="${escapeHtml(st.id)}">${escapeHtml(st.nome)} - ${escapeHtml(st.dojo)} (${escapeHtml(st.graduacao)})</option>`
-      )
-      .join("");
-
-  if (previousVal && filtered.some((st) => st.id === previousVal)) {
-    selectEl.value = previousVal;
-  }
 }
 
 function populateCmsForm(info) {
@@ -2294,15 +2267,13 @@ function renderCmsSponsorTabsEditor(subabas) {
         <p class="field-hint" data-adopt-sync-status>Carregando lista do app TKST Dojô...</p>
 
         <div class="sponsor-adopt-composer">
-          <div class="field-row">
-            <div class="field-group">
-              <label for="adoptSearch-${index}">Buscar Aluno no TKST Dojô</label>
-              <input id="adoptSearch-${index}" type="search" placeholder="Digite nome, dojo ou faixa..." data-adopt-search>
+          <div class="field-group sponsor-adopt-autocomplete-wrap" data-adopt-autocomplete>
+            <label for="adoptSearch-${index}">Buscar Aluno no TKST Dojô</label>
+            <div class="sponsor-adopt-search-row">
+              <input id="adoptSearch-${index}" type="search" placeholder="Digite o nome, dojo ou faixa para ver sugestões e selecionar..." autocomplete="off" data-adopt-search aria-expanded="false" aria-controls="adoptSuggestions-${index}">
+              <button type="button" class="btn btn-ghost btn-sm" data-adopt-clear-picked hidden>Trocar aluno</button>
             </div>
-            <div class="field-group">
-              <label for="adoptSelect-${index}">Selecionar Aluno (Foto, Nome, Dojo e Graduação)</label>
-              <select id="adoptSelect-${index}" data-adopt-select></select>
-            </div>
+            <div id="adoptSuggestions-${index}" class="sponsor-adopt-suggestions" role="listbox" data-adopt-suggestions hidden></div>
           </div>
 
           <div class="sponsor-adopt-draft-card" data-adopt-draft-preview hidden>
@@ -2449,8 +2420,10 @@ function renderCmsSponsorTabsEditor(subabas) {
     const addNeedBtn = card.querySelector("[data-add-need]");
     const needsList = card.querySelector("[data-sponsor-needs-list]");
     const refreshDojobookBtn = card.querySelector("[data-refresh-dojobook]");
+    const adoptAutocompleteWrap = card.querySelector("[data-adopt-autocomplete]");
     const adoptSearchInput = card.querySelector("[data-adopt-search]");
-    const adoptSelect = card.querySelector("[data-adopt-select]");
+    const adoptClearPickedBtn = card.querySelector("[data-adopt-clear-picked]");
+    const adoptSuggestions = card.querySelector("[data-adopt-suggestions]");
     const adoptDraftPreview = card.querySelector("[data-adopt-draft-preview]");
     const adoptDraftPhoto = card.querySelector("[data-adopt-draft-photo]");
     const adoptDraftNome = card.querySelector("[data-adopt-draft-nome]");
@@ -2482,45 +2455,192 @@ function renderCmsSponsorTabsEditor(subabas) {
     renderSponsorNeedsList(needsList, item.necessidades, sponsorProgress);
     renderSponsorStudentsList(adoptList, item.alunos, sponsorProgress);
 
-    const syncDraftAdoptStudentPreview = () => {
-      if (!adoptSelect || !adoptDraftPreview) return;
-      const pickedId = adoptSelect.value;
-      const student = state.dojobookStudents.find((st) => st.id === pickedId);
+    let activeSuggestionIdx = -1;
+
+    const closeAdoptSuggestions = () => {
+      if (!adoptSuggestions || !adoptSearchInput) return;
+      adoptSuggestions.hidden = true;
+      adoptSearchInput.setAttribute("aria-expanded", "false");
+      activeSuggestionIdx = -1;
+    };
+
+    const selectAdoptStudent = (student) => {
+      if (!adoptDraftPreview) return;
       if (!student) {
+        adoptDraftPreview.dataset.selectedAlunoId = "";
         adoptDraftPreview.hidden = true;
+        if (adoptClearPickedBtn) adoptClearPickedBtn.hidden = true;
         return;
       }
+      adoptDraftPreview.dataset.selectedAlunoId = student.id;
       adoptDraftPhoto.src = sanitizeUrl(student.fotoUrl, "./assets/images/logo-tkst.png") || "./assets/images/logo-tkst.png";
       adoptDraftNome.textContent = student.nome;
       adoptDraftDojo.textContent = student.dojo;
       adoptDraftGrad.textContent = student.graduacao;
       adoptDraftPreview.hidden = false;
+      if (adoptSearchInput) adoptSearchInput.value = student.nome;
+      if (adoptClearPickedBtn) adoptClearPickedBtn.hidden = false;
+      closeAdoptSuggestions();
+      adoptDraftDesc?.focus();
     };
+
+    const renderAdoptSuggestions = (queryText = adoptSearchInput?.value || "") => {
+      if (!adoptSuggestions || !adoptSearchInput) return;
+
+      if (!state.dojobookStudents.length) {
+        const msg = state.dojobookLoading
+          ? "Carregando alunos do app TKST Dojô..."
+          : state.dojobookError || 'Nenhum aluno carregado. Clique em "Atualizar Lista do TKST Dojô".';
+        adoptSuggestions.innerHTML = `<div class="sponsor-adopt-suggestion-empty">${escapeHtml(msg)}</div>`;
+        adoptSuggestions.hidden = false;
+        adoptSearchInput.setAttribute("aria-expanded", "true");
+        activeSuggestionIdx = -1;
+        return;
+      }
+
+      const matches = filterDojobookStudents(queryText);
+      if (!matches.length) {
+        adoptSuggestions.innerHTML =
+          '<div class="sponsor-adopt-suggestion-empty">Nenhum aluno encontrado com esse nome ou dojo.</div>';
+        adoptSuggestions.hidden = false;
+        adoptSearchInput.setAttribute("aria-expanded", "true");
+        activeSuggestionIdx = -1;
+        return;
+      }
+
+      const visibleMatches = matches.slice(0, 30);
+      adoptSuggestions.innerHTML = visibleMatches
+        .map((st, optIdx) => {
+          const thumb = sanitizeUrl(st.fotoUrl, "./assets/images/logo-tkst.png") || "./assets/images/logo-tkst.png";
+          return `
+            <button
+              type="button"
+              class="sponsor-adopt-suggestion-btn"
+              role="option"
+              data-pick-student-id="${escapeHtml(st.id)}"
+              data-suggestion-idx="${optIdx}"
+              aria-selected="false"
+            >
+              <img src="${escapeHtml(thumb)}" alt="" onerror="this.src='./assets/images/logo-tkst.png'">
+              <span class="sponsor-adopt-suggestion-text">
+                <strong>${escapeHtml(st.nome)}</strong>
+                <span>${escapeHtml(st.dojo)} · ${escapeHtml(st.graduacao)}</span>
+              </span>
+            </button>
+          `;
+        })
+        .join("");
+
+      if (matches.length > visibleMatches.length) {
+        adoptSuggestions.insertAdjacentHTML(
+          "beforeend",
+          `<div class="sponsor-adopt-suggestion-empty">Mostrando ${visibleMatches.length} de ${matches.length} alunos. Continue digitando para refinar.</div>`
+        );
+      }
+
+      adoptSuggestions.querySelectorAll("[data-pick-student-id]").forEach((optBtn) => {
+        optBtn.addEventListener("click", () => {
+          const picked = state.dojobookStudents.find((st) => st.id === optBtn.dataset.pickStudentId);
+          selectAdoptStudent(picked || null);
+        });
+      });
+
+      adoptSuggestions.hidden = false;
+      adoptSearchInput.setAttribute("aria-expanded", "true");
+      activeSuggestionIdx = -1;
+    };
+
+    if (adoptSuggestions) {
+      adoptSuggestions.addEventListener("adopt:refresh", (ev) => {
+        renderAdoptSuggestions(typeof ev.detail === "string" ? ev.detail : adoptSearchInput?.value || "");
+      });
+    }
 
     if (refreshDojobookBtn) {
       refreshDojobookBtn.addEventListener("click", async () => {
         refreshDojobookBtn.disabled = true;
         await loadDojobookStudents({ force: true, silent: false });
-        syncDraftAdoptStudentPreview();
+        if (adoptDraftPreview?.dataset.selectedAlunoId) {
+          const updated = state.dojobookStudents.find(
+            (st) => st.id === adoptDraftPreview.dataset.selectedAlunoId
+          );
+          if (updated) selectAdoptStudent(updated);
+        }
         refreshDojobookBtn.disabled = false;
       });
     }
 
-    if (adoptSearchInput && adoptSelect) {
-      adoptSearchInput.addEventListener("input", () => {
-        populateAdoptSelectOptions(adoptSelect, adoptSearchInput.value);
-        syncDraftAdoptStudentPreview();
+    if (adoptSearchInput && adoptSuggestions) {
+      adoptSearchInput.addEventListener("focus", () => {
+        if (!adoptDraftPreview?.dataset.selectedAlunoId) {
+          renderAdoptSuggestions(adoptSearchInput.value);
+        }
       });
-      adoptSelect.addEventListener("change", syncDraftAdoptStudentPreview);
+
+      adoptSearchInput.addEventListener("input", () => {
+        if (adoptDraftPreview?.dataset.selectedAlunoId) {
+          adoptDraftPreview.dataset.selectedAlunoId = "";
+          adoptDraftPreview.hidden = true;
+          if (adoptClearPickedBtn) adoptClearPickedBtn.hidden = true;
+        }
+        renderAdoptSuggestions(adoptSearchInput.value);
+      });
+
+      adoptSearchInput.addEventListener("keydown", (event) => {
+        if (adoptSuggestions.hidden) return;
+        const opts = Array.from(adoptSuggestions.querySelectorAll("[data-pick-student-id]"));
+        if (!opts.length) return;
+
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          activeSuggestionIdx = (activeSuggestionIdx + 1) % opts.length;
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          activeSuggestionIdx = activeSuggestionIdx <= 0 ? opts.length - 1 : activeSuggestionIdx - 1;
+        } else if (event.key === "Enter" && activeSuggestionIdx >= 0) {
+          event.preventDefault();
+          opts[activeSuggestionIdx].click();
+          return;
+        } else if (event.key === "Escape") {
+          closeAdoptSuggestions();
+          return;
+        } else {
+          return;
+        }
+
+        opts.forEach((btn, i) => {
+          const active = i === activeSuggestionIdx;
+          btn.classList.toggle("is-highlighted", active);
+          btn.setAttribute("aria-selected", String(active));
+          if (active) btn.scrollIntoView({ block: "nearest" });
+        });
+      });
+
+      if (adoptClearPickedBtn) {
+        adoptClearPickedBtn.addEventListener("click", () => {
+          selectAdoptStudent(null);
+          adoptSearchInput.value = "";
+          adoptSearchInput.focus();
+          renderAdoptSuggestions("");
+        });
+      }
+
+      document.addEventListener("click", (event) => {
+        if (!adoptAutocompleteWrap || !adoptAutocompleteWrap.isConnected) return;
+        if (!adoptAutocompleteWrap.contains(event.target)) {
+          closeAdoptSuggestions();
+        }
+      });
     }
 
-    if (addAdoptBtn && adoptSelect && adoptList) {
+    if (addAdoptBtn && adoptDraftPreview && adoptList) {
       addAdoptBtn.addEventListener("click", () => {
-        const pickedId = adoptSelect.value;
+        const pickedId = adoptDraftPreview.dataset.selectedAlunoId || "";
         const student = state.dojobookStudents.find((st) => st.id === pickedId);
         if (!student) {
-          showToast("Selecione primeiro um aluno da lista do TKST Dojô.", "error");
-          adoptSelect.focus();
+          showToast("Digite e selecione um aluno nas sugestões do TKST Dojô.", "error");
+          adoptSearchInput?.focus();
+          if (adoptSearchInput) renderAdoptSuggestions(adoptSearchInput.value);
           return;
         }
         const descricao = adoptDraftDesc?.value.trim() || "";
@@ -2546,8 +2666,9 @@ function renderCmsSponsorTabsEditor(subabas) {
         renderSponsorStudentsList(adoptList, current, sponsorProgress);
         if (adoptDraftDesc) adoptDraftDesc.value = "";
         if (adoptDraftValor) adoptDraftValor.value = "";
-        adoptSelect.value = "";
-        syncDraftAdoptStudentPreview();
+        if (adoptSearchInput) adoptSearchInput.value = "";
+        selectAdoptStudent(null);
+        adoptSearchInput?.focus();
       });
     }
 
