@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#07080C">
 
   <link rel="icon" type="image/png" href="./assets/images/favicon.png">
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261218a">
-  <link rel="stylesheet" href="./assets/css/admin.css?v=20261218a">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261218b">
+  <link rel="stylesheet" href="./assets/css/admin.css?v=20261218b">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -272,6 +272,14 @@
               <span id="photosCount" class="count-pill">0</span>
             </div>
             <div id="adminPhotoAlbumFilters" class="admin-photo-filters" role="group" aria-label="Filtrar fotos por álbum" hidden></div>
+            <div id="adminPhotoRenameBar" class="admin-photo-rename-bar" hidden>
+              <span class="admin-photo-rename-label">Renomear álbum existente</span>
+              <div class="admin-photo-rename-actions">
+                <select id="renameAlbumSelect" aria-label="Escolher álbum para renomear"></select>
+                <input id="renameAlbumInput" type="text" placeholder="Novo nome do álbum" aria-label="Novo nome do álbum">
+                <button type="button" id="renameAlbumBtn" class="btn btn-secondary btn-sm">Renomear</button>
+              </div>
+            </div>
             <div id="adminPhotoBulkBar" class="admin-photo-bulk-bar" hidden>
               <div class="admin-photo-bulk-top">
                 <label class="checkbox-inline admin-photo-check-label">
@@ -770,6 +778,6 @@
 
   <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/admin.js?v=20261218a"></script>
+  <script type="module" src="./assets/js/admin.js?v=20261218b"></script>
 </body>
 </html>

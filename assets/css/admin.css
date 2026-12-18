@@ -1815,6 +1815,7 @@ textarea.is-content-hidden {
   color: var(--color-on-primary);
 }
 
+.admin-photo-rename-bar,
 .admin-photo-bulk-bar {
   display: flex;
   flex-direction: column;
@@ -1824,6 +1825,30 @@ textarea.is-content-hidden {
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-bg);
+}
+
+.admin-photo-rename-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.admin-photo-rename-actions,
+.admin-photo-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-photo-rename-actions select,
+.admin-photo-rename-actions input,
+.admin-photo-bulk-actions select,
+.admin-photo-bulk-actions input {
+  flex: 1;
+  min-width: 150px;
+  padding: 6px 9px;
+  font-size: 0.8rem;
 }
 
 .admin-photo-bulk-top {
@@ -1847,21 +1872,6 @@ textarea.is-content-hidden {
 .admin-photo-check-label input {
   width: auto;
   accent-color: var(--color-primary);
-}
-
-.admin-photo-bulk-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.admin-photo-bulk-actions select,
-.admin-photo-bulk-actions input {
-  flex: 1;
-  min-width: 150px;
-  padding: 6px 9px;
-  font-size: 0.8rem;
 }
 
 .admin-photo-card {

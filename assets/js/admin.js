@@ -103,6 +103,10 @@ const dom = {
   photoSubmitBtn: document.getElementById("photoSubmitBtn"),
   photosCount: document.getElementById("photosCount"),
   adminPhotoAlbumFilters: document.getElementById("adminPhotoAlbumFilters"),
+  adminPhotoRenameBar: document.getElementById("adminPhotoRenameBar"),
+  renameAlbumSelect: document.getElementById("renameAlbumSelect"),
+  renameAlbumInput: document.getElementById("renameAlbumInput"),
+  renameAlbumBtn: document.getElementById("renameAlbumBtn"),
   adminPhotoBulkBar: document.getElementById("adminPhotoBulkBar"),
   adminPhotoSelectAll: document.getElementById("adminPhotoSelectAll"),
   adminPhotoSelectedCount: document.getElementById("adminPhotoSelectedCount"),
@@ -555,6 +559,49 @@ function setupPhotoHandlers() {
     });
   }
 
+  if (dom.renameAlbumSelect) {
+    dom.renameAlbumSelect.addEventListener("change", () => {
+      if (dom.renameAlbumInput) {
+        dom.renameAlbumInput.value = dom.renameAlbumSelect.value;
+        dom.renameAlbumInput.focus();
+        dom.renameAlbumInput.select();
+      }
+    });
+  }
+
+  if (dom.renameAlbumBtn) {
+    dom.renameAlbumBtn.addEventListener("click", async () => {
+      const oldName = dom.renameAlbumSelect?.value.trim() || "";
+      const newName = dom.renameAlbumInput?.value.trim() || "";
+      if (!oldName) {
+        showToast("Escolha o álbum que deseja renomear.", "error");
+        dom.renameAlbumSelect?.focus();
+        return;
+      }
+      if (!newName) {
+        showToast("Digite o novo nome para o álbum.", "error");
+        dom.renameAlbumInput?.focus();
+        return;
+      }
+      if (oldName === newName) {
+        showToast("O novo nome precisa ser diferente do nome atual.", "error");
+        dom.renameAlbumInput?.focus();
+        return;
+      }
+
+      const existing = getExistingPhotoAlbums().some((a) => a.name === newName);
+      if (existing) {
+        requestConfirm(
+          `Já existe um álbum chamado "${newName}". Deseja mover todas as fotos de "${oldName}" para "${newName}"?`,
+          () => renamePhotoAlbum(oldName, newName)
+        );
+        return;
+      }
+
+      await renamePhotoAlbum(oldName, newName);
+    });
+  }
+
   if (dom.bulkMovePhotosBtn) {
     dom.bulkMovePhotosBtn.addEventListener("click", async () => {
       const ids = Array.from(state.selectedPhotoIds);
@@ -721,6 +768,30 @@ function getFilteredAdminPhotos() {
 function syncPhotoAlbumSelectors(albums) {
   const albumNames = albums.map((a) => a.name);
 
+  if (dom.adminPhotoRenameBar && dom.renameAlbumSelect) {
+    if (!albumNames.length) {
+      dom.adminPhotoRenameBar.hidden = true;
+      dom.renameAlbumSelect.innerHTML = "";
+      if (dom.renameAlbumInput) dom.renameAlbumInput.value = "";
+    } else {
+      dom.adminPhotoRenameBar.hidden = false;
+      const prevRename = dom.renameAlbumSelect.value;
+      const preferred =
+        state.adminPhotoFilter !== "Todos" && albumNames.includes(state.adminPhotoFilter)
+          ? state.adminPhotoFilter
+          : albumNames.includes(prevRename)
+            ? prevRename
+            : albumNames[0];
+      dom.renameAlbumSelect.innerHTML = albumNames
+        .map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`)
+        .join("");
+      dom.renameAlbumSelect.value = preferred;
+      if (dom.renameAlbumInput && document.activeElement !== dom.renameAlbumInput) {
+        dom.renameAlbumInput.value = preferred;
+      }
+    }
+  }
+
   if (dom.photoCategorySelect) {
     const prevVal = dom.photoCategorySelect.value;
     const uploadChoices = Array.from(new Set([...BASE_PHOTO_ALBUMS, ...albumNames]));
@@ -815,6 +886,14 @@ function renderAdminPhotos(precomputedAlbums = null) {
       dom.adminPhotoAlbumFilters.querySelectorAll("[data-admin-album-filter]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.adminPhotoFilter = btn.dataset.adminAlbumFilter || "Todos";
+          if (
+            state.adminPhotoFilter !== "Todos" &&
+            dom.renameAlbumSelect &&
+            dom.renameAlbumInput
+          ) {
+            dom.renameAlbumSelect.value = state.adminPhotoFilter;
+            dom.renameAlbumInput.value = state.adminPhotoFilter;
+          }
           renderAdminPhotos();
         });
       });
@@ -945,6 +1024,42 @@ function renderAdminPhotos(precomputedAlbums = null) {
       requestConfirm("Remover esta foto da galeria pública?", () => deletePhoto(id));
     });
   });
+}
+
+async function renamePhotoAlbum(oldName, newName) {
+  const ids = state.photos
+    .filter((f) => String(f?.categoria || "").trim() === oldName)
+    .map((f) => f.id);
+
+  if (!ids.length) {
+    showToast("Nenhuma foto encontrada neste álbum.", "error");
+    return;
+  }
+
+  const supabase = getSupabaseClient();
+  if (dom.renameAlbumBtn) dom.renameAlbumBtn.disabled = true;
+
+  const { error } = await supabase
+    .from("fotos")
+    .update({ categoria: newName })
+    .in("id", ids);
+
+  if (dom.renameAlbumBtn) dom.renameAlbumBtn.disabled = false;
+
+  if (error) {
+    showToast(`Erro ao renomear álbum: ${error.message}`, "error");
+    return;
+  }
+
+  if (state.adminPhotoFilter === oldName) {
+    state.adminPhotoFilter = newName;
+  }
+  if (dom.renameAlbumInput) dom.renameAlbumInput.value = newName;
+  showToast(
+    `Álbum "${oldName}" renomeado para "${newName}" (${ids.length} foto(s) atualizada(s)).`,
+    "success"
+  );
+  await loadAdminPhotos();
 }
 
 async function movePhotosToAlbum(photoIds, targetCategory) {
