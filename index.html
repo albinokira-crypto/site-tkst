@@ -26,8 +26,8 @@
   <link rel="icon" type="image/png" href="./assets/images/favicon.png">
   <link rel="preload" as="image" href="./assets/images/hero-dojo.jpg" fetchpriority="high">
 
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261218a">
-  <link rel="stylesheet" href="./assets/css/main.css?v=20261218a">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261218c">
+  <link rel="stylesheet" href="./assets/css/main.css?v=20261218c">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -478,8 +478,43 @@
     </div>
   </div>
 
+  <div
+    id="examConfirmedModal"
+    class="exam-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="examModalTitle"
+    hidden
+  >
+    <div class="exam-modal-backdrop" data-exam-modal-close></div>
+    <div class="exam-modal-shell">
+      <header class="exam-modal-header">
+        <div>
+          <div class="exam-modal-badges">
+            <span id="examModalTypeBadge" class="exam-type-badge" hidden></span>
+            <span id="examModalCount" class="exam-count-badge"></span>
+          </div>
+          <h2 id="examModalTitle" class="exam-modal-title">Alunos Confirmados</h2>
+          <p id="examModalMeta" class="exam-modal-meta"></p>
+        </div>
+        <button
+          type="button"
+          class="lightbox-close"
+          id="examModalCloseBtn"
+          aria-label="Fechar lista de confirmados"
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+      <div id="examModalBody" class="exam-modal-body" aria-live="polite"></div>
+    </div>
+  </div>
+
   <div id="publicToastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/site.js?v=20261218a"></script>
+  <script type="module" src="./assets/js/site.js?v=20261218c"></script>
 </body>
 </html>

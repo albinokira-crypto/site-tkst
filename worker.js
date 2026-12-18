@@ -672,6 +672,256 @@ async function handleDojobookStudentsApi(request, env) {
   }
 }
 
+const DAN_TERM_RE = /\b(dan|shodan|nidan|sandan|yondan|godan|rokudan|nanadan|hachidan|kudan|judan|faixa\s+preta)\b/i;
+const KYU_TERM_RE = /\bkyu\b/i;
+
+function detectExamCategory(rawText) {
+  const s = normalizeName(rawText);
+  if (!s) return null;
+  if (s === "misto" || (DAN_TERM_RE.test(s) && KYU_TERM_RE.test(s))) return "misto";
+  if (DAN_TERM_RE.test(s)) return "dan";
+  if (KYU_TERM_RE.test(s)) return "kyu";
+  return null;
+}
+
+function isDanTransition(gradDestino, kyuDanDestino) {
+  const combined = normalizeName(`${gradDestino || ""} ${kyuDanDestino || ""}`);
+  if (!combined) return false;
+  if (combined.includes("preta")) return true;
+  return /\b(dan|shodan|nidan|sandan|yondan|godan|rokudan|nanadan|hachidan|kudan|judan)\b/i.test(combined);
+}
+
+function extractMonthYearToken(text) {
+  const m = String(text || "").match(/\b(0?[1-9]|1[0-2])\s*\/\s*(20\d{2})\b/);
+  if (!m) return "";
+  return `${String(Number(m[1])).padStart(2, "0")}/${m[2]}`;
+}
+
+function isExamTypeCompatible(eventType, examType) {
+  if (!eventType || eventType === "misto") return true;
+  if (!examType || examType === "misto") return true;
+  return eventType === examType;
+}
+
+function matchDojobookExam(exames, { eventDate, eventTitle, eventType }) {
+  const candidates = (Array.isArray(exames) ? exames : []).map((ex) => {
+    const rawTipo = String(ex?.tipo || "").trim();
+    const detectedTipo = detectExamCategory(rawTipo) || detectExamCategory(ex?.titulo || "");
+    return {
+      raw: ex,
+      tipo: detectedTipo,
+      data: String(ex?.data || "").trim(),
+      tituloNorm: normalizeName(ex?.titulo || "").replace(/\s+/g, " "),
+      monthYear: extractMonthYearToken(ex?.titulo || "")
+    };
+  });
+
+  const compatible = candidates.filter((c) => isExamTypeCompatible(eventType, c.tipo));
+  if (!compatible.length) return null;
+
+  // 1) Prioridade maxima: data exata + tipo compativel (preferindo tipo exatamente igual ao evento)
+  if (eventDate) {
+    const sameDate = compatible.filter((c) => c.data === eventDate);
+    if (sameDate.length) {
+      const exactType = eventType ? sameDate.find((c) => c.tipo === eventType) : null;
+      return (exactType || sameDate[0]).raw;
+    }
+  }
+
+  // 2) Reserva: mesmo titulo normalizado + tipo compativel
+  const titleNorm = normalizeName(eventTitle || "").replace(/\s+/g, " ");
+  if (titleNorm) {
+    const sameTitle = compatible.find((c) => c.tituloNorm && c.tituloNorm === titleNorm);
+    if (sameTitle) return sameTitle.raw;
+  }
+
+  // 3) Reserva: mesmo mes/ano (ex: 06/2027) + tipo exato (so casa se ambos forem claramente do mesmo mes/ano e tipo)
+  const evMonthYear = extractMonthYearToken(eventTitle || "");
+  if (evMonthYear && (eventType === "kyu" || eventType === "dan")) {
+    const sameMonthType = compatible.find((c) => c.monthYear === evMonthYear && c.tipo === eventType);
+    if (sameMonthType) return sameMonthType.raw;
+  }
+
+  return null;
+}
+
+async function handleExamConfirmedApi(request, env, ctx) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, OPTIONS"
+      }
+    });
+  }
+
+  if (request.method !== "GET") {
+    return buildJsonResponse({ ok: false, error: "Método não permitido." }, 405);
+  }
+
+  const dbUrl = String(env?.DOJOBOOK_SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const dbKey = String(env?.DOJOBOOK_SUPABASE_SERVICE_KEY || "").trim();
+  if (!dbUrl || !dbKey) {
+    return buildJsonResponse(
+      { ok: false, error: "Integração com o app TKST Dojô não configurada no servidor." },
+      503
+    );
+  }
+
+  const url = new URL(request.url);
+  const eventDate = String(url.searchParams.get("data") || "").trim();
+  const eventTitle = String(url.searchParams.get("titulo") || "").trim();
+  const eventDesc = String(url.searchParams.get("descricao") || "").trim();
+  const eventType =
+    detectExamCategory(url.searchParams.get("tipo") || "") ||
+    detectExamCategory(`${eventTitle} ${eventDesc}`);
+
+  let cache = null;
+  let cacheKey = null;
+  try {
+    cache = caches.default;
+    cacheKey = new Request(
+      `${url.origin}/__exames_conf_v1?d=${encodeURIComponent(eventDate)}&t=${encodeURIComponent(eventTitle)}&y=${encodeURIComponent(eventType || "")}`,
+      { method: "GET" }
+    );
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      return new Response(cached.body, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+          "X-Content-Type-Options": "nosniff"
+        }
+      });
+    }
+  } catch {
+    cache = null;
+  }
+
+  try {
+    const authHeaders = {
+      apikey: dbKey,
+      Authorization: `Bearer ${dbKey}`,
+      Accept: "application/json"
+    };
+
+    const examsRes = await fetch(
+      `${dbUrl}/rest/v1/exames?select=id,titulo,data,tipo,status,dojos(nome)&order=data.asc`,
+      { signal: withTimeoutSignal(12000), headers: authHeaders }
+    );
+    if (!examsRes.ok) {
+      return buildJsonResponse(
+        { ok: false, error: `Falha ao consultar exames do TKST Dojô (HTTP ${examsRes.status}).` },
+        502
+      );
+    }
+
+    const exames = await examsRes.json().catch(() => []);
+    const matchedExam = matchDojobookExam(exames, { eventDate, eventTitle, eventType });
+
+    if (!matchedExam) {
+      const emptyPayload = {
+        ok: true,
+        matched: false,
+        examType: eventType,
+        exame: null,
+        totalConfirmados: 0,
+        confirmados: []
+      };
+      return buildJsonResponse(emptyPayload, 200);
+    }
+
+    const partRes = await fetch(
+      `${dbUrl}/rest/v1/exame_participantes` +
+        `?exame_id=eq.${encodeURIComponent(matchedExam.id)}` +
+        `&status=eq.confirmado` +
+        `&select=id,graduacao_origem,graduacao_destino,kyu_dan_destino,alunos(nome,foto_url,graduacao_atual,kyu_dan_atual,dojos(nome))`,
+      { signal: withTimeoutSignal(12000), headers: authHeaders }
+    );
+    if (!partRes.ok) {
+      return buildJsonResponse(
+        { ok: false, error: `Falha ao consultar confirmados no TKST Dojô (HTTP ${partRes.status}).` },
+        502
+      );
+    }
+
+    const rawParts = await partRes.json().catch(() => []);
+    const matchedExamType =
+      detectExamCategory(matchedExam.tipo || "") || detectExamCategory(matchedExam.titulo || "") || eventType;
+    const examDojoObj = Array.isArray(matchedExam.dojos) ? matchedExam.dojos[0] : matchedExam.dojos;
+
+    const confirmados = (Array.isArray(rawParts) ? rawParts : [])
+      .map((p) => {
+        const aluno = Array.isArray(p?.alunos) ? p.alunos[0] : p?.alunos;
+        const nome = String(aluno?.nome || "").trim();
+        if (!nome) return null;
+        const dojoObj = Array.isArray(aluno?.dojos) ? aluno.dojos[0] : aluno?.dojos;
+        const origemRaw = String(p?.graduacao_origem || aluno?.graduacao_atual || "").trim();
+        const kyuAtualSafe =
+          origemRaw &&
+          aluno?.graduacao_atual &&
+          normalizeName(origemRaw) === normalizeName(aluno.graduacao_atual)
+            ? String(aluno.kyu_dan_atual || "").trim()
+            : "";
+        const destinoRaw = String(p?.graduacao_destino || "").trim();
+        const kyuDestino = String(p?.kyu_dan_destino || "").trim();
+        const isDan = isDanTransition(destinoRaw, kyuDestino);
+
+        return {
+          nome,
+          dojo: String(dojoObj?.nome || "").trim() || "TKST",
+          fotoUrl: String(aluno?.foto_url || "").trim(),
+          faixaAtual: formatStudentGraduacao(origemRaw, kyuAtualSafe),
+          proximaFaixa: destinoRaw || kyuDestino ? formatStudentGraduacao(destinoRaw, kyuDestino) : "A definir",
+          isDan
+        };
+      })
+      .filter((entry) => {
+        if (!entry) return false;
+        // Garante separacao rigorosa Kyu vs Dan mesmo em exames mistos ou sem tipo definido
+        if (eventType === "kyu" && entry.isDan) return false;
+        if (eventType === "dan" && !entry.isDan) return false;
+        return true;
+      })
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+
+    const payload = {
+      ok: true,
+      matched: true,
+      examType: matchedExamType || eventType,
+      exame: {
+        id: String(matchedExam.id),
+        titulo: String(matchedExam.titulo || "").trim(),
+        data: String(matchedExam.data || "").trim(),
+        tipo: matchedExamType,
+        dojo: String(examDojoObj?.nome || "").trim()
+      },
+      totalConfirmados: confirmados.length,
+      confirmados
+    };
+
+    if (cache && cacheKey && ctx?.waitUntil) {
+      const entry = new Response(JSON.stringify(payload), {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": `public, max-age=${FRESH_CACHE_SECONDS}`
+        }
+      });
+      ctx.waitUntil(cache.put(cacheKey, entry));
+    }
+
+    return buildJsonResponse(payload, 200);
+  } catch {
+    return buildJsonResponse(
+      { ok: false, error: "Erro de conexão ao consultar alunos confirmados do exame." },
+      502
+    );
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -680,6 +930,9 @@ export default {
     }
     if (url.pathname === "/api/dojobook-alunos") {
       return handleDojobookStudentsApi(request, env);
+    }
+    if (url.pathname === "/api/exames-confirmados") {
+      return handleExamConfirmedApi(request, env, ctx);
     }
     return env.ASSETS.fetch(request);
   }

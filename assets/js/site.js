@@ -7,7 +7,7 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218a";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218c";
 import {
   getDefaultSiteContent,
   loadSiteContent,
@@ -15,8 +15,8 @@ import {
   normalizeSponsorNeeds,
   normalizeSponsorStudents,
   resolveEditableImageUrl
-} from "./site-content.js?v=20261218a";
-import { initBackground3D } from "./bg-3d.js?v=20261218a";
+} from "./site-content.js?v=20261218c";
+import { initBackground3D } from "./bg-3d.js?v=20261218c";
 import {
   buildWhatsAppLink,
   escapeHtml,
@@ -29,7 +29,7 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sanitizeUrl
-} from "./media-utils.js?v=20261218a";
+} from "./media-utils.js?v=20261218c";
 
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;
@@ -197,6 +197,13 @@ const dom = {
   lightboxCloseBtn: document.getElementById("lightboxCloseBtn"),
   lightboxPrevBtn: document.getElementById("lightboxPrevBtn"),
   lightboxNextBtn: document.getElementById("lightboxNextBtn"),
+  examConfirmedModal: document.getElementById("examConfirmedModal"),
+  examModalTitle: document.getElementById("examModalTitle"),
+  examModalMeta: document.getElementById("examModalMeta"),
+  examModalTypeBadge: document.getElementById("examModalTypeBadge"),
+  examModalCount: document.getElementById("examModalCount"),
+  examModalBody: document.getElementById("examModalBody"),
+  examModalCloseBtn: document.getElementById("examModalCloseBtn"),
   publicToastContainer: document.getElementById("publicToastContainer")
 };
 
@@ -208,6 +215,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupNavigation();
   setupSecretAdminAccess();
   setupLightbox();
+  setupExamModal();
 
   window.requestAnimationFrame(() => {
     initBackground3D(dom.bg3dCanvas).then((ctrl) => {
@@ -1146,6 +1154,157 @@ function getStatusBadgeClass(status) {
   return "status-soon";
 }
 
+const EXAM_DAN_RE = /\b(dan|shodan|nidan|sandan|yondan|godan|rokudan|nanadan|hachidan|kudan|judan|faixa\s+preta)\b/i;
+const EXAM_KYU_RE = /\bkyu\b/i;
+
+function detectPublicExamType(ev) {
+  const raw = `${ev?.titulo || ""} ${ev?.descricao || ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  const hasDan = EXAM_DAN_RE.test(raw);
+  const hasKyu = EXAM_KYU_RE.test(raw);
+  if (hasDan && hasKyu) return "misto";
+  if (hasDan) return "dan";
+  if (hasKyu) return "kyu";
+  return null;
+}
+
+function isBeltExamEvent(ev) {
+  const raw = `${ev?.titulo || ""} ${ev?.descricao || ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  return /\bexame\b/.test(raw) || EXAM_KYU_RE.test(raw) || EXAM_DAN_RE.test(raw);
+}
+
+function formatExamTypeLabel(examType) {
+  if (examType === "dan") return "Exame de Dan";
+  if (examType === "kyu") return "Exame de Kyu";
+  if (examType === "misto") return "Kyu e Dan";
+  return "Exame de Faixa";
+}
+
+function closeExamModal() {
+  if (!dom.examConfirmedModal) return;
+  dom.examConfirmedModal.hidden = true;
+  document.body.style.overflow = "";
+}
+
+function setupExamModal() {
+  if (!dom.examConfirmedModal) return;
+  if (dom.examModalCloseBtn) {
+    dom.examModalCloseBtn.addEventListener("click", closeExamModal);
+  }
+  dom.examConfirmedModal.querySelectorAll("[data-exam-modal-close]").forEach((el) => {
+    el.addEventListener("click", closeExamModal);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !dom.examConfirmedModal.hidden) {
+      closeExamModal();
+    }
+  });
+}
+
+async function openExamConfirmedModal(ev) {
+  if (!dom.examConfirmedModal || !dom.examModalBody) return;
+
+  const examType = detectPublicExamType(ev);
+  const dateObj = formatEventDate(ev.data_evento);
+  const metaParts = [
+    ev.data_evento ? `${dateObj.day} ${dateObj.month} ${dateObj.year}` : "",
+    ev.horario ? `Horário: ${ev.horario}` : "",
+    ev.local ? ev.local : ""
+  ].filter(Boolean);
+
+  if (dom.examModalTitle) dom.examModalTitle.textContent = ev.titulo || "Exame de Faixa";
+  if (dom.examModalMeta) dom.examModalMeta.textContent = metaParts.join(" · ");
+  if (dom.examModalTypeBadge) {
+    const label = formatExamTypeLabel(examType);
+    dom.examModalTypeBadge.textContent = label;
+    dom.examModalTypeBadge.className = `exam-type-badge ${examType === "dan" ? "is-dan" : examType === "kyu" ? "is-kyu" : ""}`;
+    dom.examModalTypeBadge.hidden = false;
+  }
+  if (dom.examModalCount) dom.examModalCount.textContent = "Buscando...";
+
+  dom.examModalBody.innerHTML =
+    '<div class="exam-modal-loading">Carregando alunos confirmados no TKST Dojô...</div>';
+  dom.examConfirmedModal.hidden = false;
+  document.body.style.overflow = "hidden";
+  dom.examModalCloseBtn?.focus();
+
+  try {
+    const params = new URLSearchParams();
+    if (ev.data_evento) params.set("data", ev.data_evento);
+    if (ev.titulo) params.set("titulo", ev.titulo);
+    if (ev.descricao) params.set("descricao", ev.descricao);
+    if (examType) params.set("tipo", examType);
+
+    const res = await fetch(`/api/exames-confirmados?${params.toString()}`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || "Não foi possível carregar os confirmados.");
+    }
+
+    const list = Array.isArray(data.confirmados) ? data.confirmados : [];
+    const resolvedType = data.examType || examType;
+    if (dom.examModalTypeBadge) {
+      dom.examModalTypeBadge.textContent = formatExamTypeLabel(resolvedType);
+      dom.examModalTypeBadge.className = `exam-type-badge ${resolvedType === "dan" ? "is-dan" : resolvedType === "kyu" ? "is-kyu" : ""}`;
+    }
+    if (dom.examModalCount) {
+      dom.examModalCount.textContent =
+        list.length === 1 ? "1 confirmado" : `${list.length} confirmados`;
+    }
+
+    if (!data.matched || !list.length) {
+      dom.examModalBody.innerHTML =
+        '<div class="exam-modal-empty">Nenhum aluno com status confirmado neste exame até o momento.</div>';
+      return;
+    }
+
+    dom.examModalBody.innerHTML = `
+      <ul class="exam-confirmed-list">
+        ${list
+          .map((student) => {
+            const photoUrl =
+              sanitizeUrl(student.fotoUrl, "./assets/images/logo-tkst.png") ||
+              "./assets/images/logo-tkst.png";
+            return `
+              <li class="exam-confirmed-item">
+                <img
+                  class="exam-confirmed-photo"
+                  src="${escapeHtml(photoUrl)}"
+                  alt="Foto de ${escapeHtml(student.nome)}"
+                  loading="lazy"
+                  onerror="this.src='./assets/images/logo-tkst.png'"
+                >
+                <div class="exam-confirmed-info">
+                  <strong class="exam-confirmed-name">${escapeHtml(student.nome)}</strong>
+                  <span class="exam-confirmed-dojo">${escapeHtml(student.dojo || "TKST")}</span>
+                  <div class="exam-confirmed-belts">
+                    <span class="exam-belt-pill">${escapeHtml(student.faixaAtual)}</span>
+                    <span class="exam-belt-arrow" aria-hidden="true">&#8594;</span>
+                    <span class="exam-belt-pill is-next">${escapeHtml(student.proximaFaixa)}</span>
+                  </div>
+                </div>
+              </li>
+            `;
+          })
+          .join("")}
+      </ul>
+    `;
+  } catch (err) {
+    if (dom.examModalCount) dom.examModalCount.textContent = "";
+    dom.examModalBody.innerHTML = `<div class="exam-modal-empty">${escapeHtml(
+      err?.message || "Não foi possível consultar a lista de confirmados agora."
+    )}</div>`;
+  }
+}
+
 function renderEvents(events) {
   if (!events.length) {
     renderEmptyState(
@@ -1165,16 +1324,28 @@ function renderEvents(events) {
       const isFeatured = index === targetFeatured;
       const safeLink = sanitizeUrl(ev.link_inscricao);
       const canRegister = safeLink && ev.status !== "Realizado";
+      const isExam = isBeltExamEvent(ev);
+      const examType = isExam ? detectPublicExamType(ev) : null;
 
       return `
-        <article class="event-card ${isFeatured ? "event-card-featured" : ""}">
+        <article
+          class="event-card ${isFeatured ? "event-card-featured" : ""} ${isExam ? "event-card-clickable" : ""}"
+          ${isExam ? `data-exam-idx="${index}" role="button" tabindex="0" aria-label="Ver alunos confirmados em ${escapeHtml(ev.titulo)}"` : ""}
+        >
           <div class="event-date-box">
             <span class="event-day">${escapeHtml(dateObj.day)}</span>
             <span class="event-month-year">${escapeHtml(dateObj.month)} ${escapeHtml(dateObj.year)}</span>
           </div>
 
           <div class="event-body">
-            <span class="status-badge ${getStatusBadgeClass(ev.status)}">${escapeHtml(ev.status)}</span>
+            <div class="event-badges-row">
+              <span class="status-badge ${getStatusBadgeClass(ev.status)}">${escapeHtml(ev.status)}</span>
+              ${
+                examType
+                  ? `<span class="exam-type-badge ${examType === "dan" ? "is-dan" : examType === "kyu" ? "is-kyu" : ""}">${escapeHtml(examType.toUpperCase())}</span>`
+                  : ""
+              }
+            </div>
             <h3 class="event-title">${escapeHtml(ev.titulo)}</h3>
             <p class="event-desc">${escapeHtml(ev.descricao)}</p>
             <div class="event-meta-row">
@@ -1185,6 +1356,11 @@ function renderEvents(events) {
 
           <div class="event-actions">
             ${
+              isExam
+                ? `<button type="button" class="btn btn-glass btn-sm" data-open-exam-btn="${index}">Ver confirmados</button>`
+                : ""
+            }
+            ${
               canRegister
                 ? `<a class="btn btn-primary btn-sm" href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer">Inscrever-se</a>`
                 : ""
@@ -1194,6 +1370,33 @@ function renderEvents(events) {
       `;
     })
     .join("");
+
+  dom.eventsList.querySelectorAll("[data-exam-idx]").forEach((card) => {
+    const idx = Number(card.dataset.examIdx);
+    const ev = events[idx];
+    if (!ev) return;
+
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("a")) return;
+      openExamConfirmedModal(ev);
+    });
+
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        if (event.target.closest("a")) return;
+        event.preventDefault();
+        openExamConfirmedModal(ev);
+      }
+    });
+  });
+
+  dom.eventsList.querySelectorAll("[data-open-exam-btn]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const ev = events[Number(btn.dataset.openExamBtn)];
+      if (ev) openExamConfirmedModal(ev);
+    });
+  });
 }
 
 // ============================================================================
