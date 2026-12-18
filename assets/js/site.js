@@ -1362,7 +1362,7 @@ function renderEvents(events) {
           <div class="event-actions">
             ${
               isExam
-                ? `<button type="button" class="btn btn-glass btn-sm" data-open-exam-btn="${index}">Ver confirmados</button>`
+                ? `<button type="button" class="btn btn-glass btn-sm" data-open-exam-btn="${index}">Ver Alunos Confirmados</button>`
                 : ""
             }
             ${
