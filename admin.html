@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#07080C">
 
   <link rel="icon" type="image/png" href="./assets/images/favicon.png">
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261216l">
-  <link rel="stylesheet" href="./assets/css/admin.css?v=20261216l">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261218a">
+  <link rel="stylesheet" href="./assets/css/admin.css?v=20261218a">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -270,6 +270,23 @@
             <div class="panel-card-header">
               <h2>Fotos Publicadas</h2>
               <span id="photosCount" class="count-pill">0</span>
+            </div>
+            <div id="adminPhotoAlbumFilters" class="admin-photo-filters" role="group" aria-label="Filtrar fotos por álbum" hidden></div>
+            <div id="adminPhotoBulkBar" class="admin-photo-bulk-bar" hidden>
+              <div class="admin-photo-bulk-top">
+                <label class="checkbox-inline admin-photo-check-label">
+                  <input type="checkbox" id="adminPhotoSelectAll">
+                  <span>Selecionar visíveis</span>
+                </label>
+                <span id="adminPhotoSelectedCount" class="field-hint">0 selecionada(s)</span>
+              </div>
+              <div class="admin-photo-bulk-actions">
+                <select id="bulkPhotoTargetSelect" aria-label="Álbum de destino para fotos selecionadas">
+                  <option value="">Mover selecionadas para...</option>
+                </select>
+                <input id="bulkPhotoCustomAlbum" type="text" placeholder="Nome do novo álbum" hidden aria-label="Nome do novo álbum de destino">
+                <button type="button" id="bulkMovePhotosBtn" class="btn btn-secondary btn-sm">Mover</button>
+              </div>
             </div>
             <div id="adminPhotosList" class="admin-media-grid"></div>
           </div>
@@ -654,7 +671,10 @@
           <!-- Bloco Unidades & Horarios -->
           <div class="panel-card cms-span-2">
             <div class="panel-card-header">
-              <h2>Unidades e Horários de Treino</h2>
+              <div>
+                <h2>Dojos, Professores, Endereços, Horários e Telefones</h2>
+                <p class="field-hint">No site público, cada unidade aparece em um único card unindo os dados abaixo pelo mesmo nome do dojo. Qualquer campo deixado em branco fica oculto automaticamente.</p>
+              </div>
             </div>
 
             <div class="cms-subgrid">
@@ -750,6 +770,6 @@
 
   <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/admin.js?v=20261216l"></script>
+  <script type="module" src="./assets/js/admin.js?v=20261218a"></script>
 </body>
 </html>

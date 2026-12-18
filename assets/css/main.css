@@ -1411,6 +1411,58 @@ button {
   color: var(--color-text-secondary);
 }
 
+.dojo-unified-card {
+  gap: 5px;
+  padding: 16px 18px;
+  border-left: 3px solid var(--color-primary);
+}
+
+.dojo-card-name {
+  font-family: var(--font-display);
+  font-size: 1.24rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--color-text);
+  line-height: 1.15;
+}
+
+.dojo-card-professor {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.dojo-card-address {
+  font-size: 0.84rem;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.dojo-card-hours {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.dojo-card-phone {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #4ade80;
+  text-decoration: none;
+}
+
+a.dojo-card-phone:hover {
+  text-decoration: underline;
+}
+
 .contact-cta-box {
   padding: 20px;
   border-radius: var(--radius-sm);

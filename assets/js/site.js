@@ -7,7 +7,7 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261216l";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218a";
 import {
   getDefaultSiteContent,
   loadSiteContent,
@@ -15,8 +15,8 @@ import {
   normalizeSponsorNeeds,
   normalizeSponsorStudents,
   resolveEditableImageUrl
-} from "./site-content.js?v=20261216l";
-import { initBackground3D } from "./bg-3d.js?v=20261216l";
+} from "./site-content.js?v=20261218a";
+import { initBackground3D } from "./bg-3d.js?v=20261218a";
 import {
   buildWhatsAppLink,
   escapeHtml,
@@ -29,7 +29,7 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sanitizeUrl
-} from "./media-utils.js?v=20261216l";
+} from "./media-utils.js?v=20261218a";
 
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;
@@ -174,12 +174,13 @@ const dom = {
   videosLoadMoreWrap: document.getElementById("videosLoadMoreWrap"),
   videosLoadMoreBtn: document.getElementById("videosLoadMoreBtn"),
 
+  modalInfoBox: document.getElementById("modalInfoBox"),
+  modalCredRow: document.getElementById("modalCredRow"),
   modalSobreTitle: document.getElementById("modalSobreTitle"),
   modalSobreText: document.getElementById("modalSobreText"),
   modalSensei: document.getElementById("modalSensei"),
   modalCnpj: document.getElementById("modalCnpj"),
   modalFiliacao: document.getElementById("modalFiliacao"),
-  modalUnitsList: document.getElementById("modalUnitsList"),
   modalScheduleList: document.getElementById("modalScheduleList"),
   modalWhatsappBtn: document.getElementById("modalWhatsappBtn"),
   modalMatriculaBtn: document.getElementById("modalMatriculaBtn"),
@@ -513,35 +514,109 @@ function hydrateSiteContent(info) {
   bindSocialDockLink(dom.dockFacebook, info.facebookUrl, "Facebook");
   bindSocialDockLink(dom.dockInstagram, info.instagramUrl, "Instagram");
 
-  // Conteudo da aba Dojo & Contato
-  if (dom.modalSobreTitle) dom.modalSobreTitle.textContent = info.sobreTitulo;
-  if (dom.modalSobreText) dom.modalSobreText.textContent = info.sobreTexto;
-  if (dom.modalSensei) dom.modalSensei.textContent = info.senseiResponsavel;
-  if (dom.modalCnpj) dom.modalCnpj.textContent = info.cnpj ? `CNPJ ${info.cnpj}` : "";
-  if (dom.modalFiliacao) dom.modalFiliacao.textContent = info.subtitulo || "";
+  // Conteudo da aba Dojo & Horarios (campos vazios ficam ocultos automaticamente)
+  const sobreTitleVal = String(info.sobreTitulo || "").trim();
+  const sobreTextVal = String(info.sobreTexto || "").trim();
+  const senseiVal = String(info.senseiResponsavel || "").trim();
+  const cnpjVal = String(info.cnpj || "").trim();
+  const filiacaoVal = String(info.subtitulo || "").trim();
 
-  if (dom.modalUnitsList && Array.isArray(info.unidades)) {
-    dom.modalUnitsList.innerHTML = info.unidades
-      .map(
-        (u) => `
-          <div class="unit-item">
-            <strong>${escapeHtml(u.nome)}</strong>
-            <span>${escapeHtml(u.professor)}</span>
-            ${u.endereco ? `<span>${escapeHtml(u.endereco)}</span>` : ""}
-          </div>
-        `
-      )
-      .join("");
+  if (dom.modalSobreTitle) {
+    dom.modalSobreTitle.textContent = sobreTitleVal;
+    dom.modalSobreTitle.hidden = !sobreTitleVal;
   }
+  if (dom.modalSobreText) {
+    dom.modalSobreText.textContent = sobreTextVal;
+    dom.modalSobreText.hidden = !sobreTextVal;
+  }
+  if (dom.modalSensei) {
+    dom.modalSensei.textContent = senseiVal;
+    dom.modalSensei.hidden = !senseiVal;
+  }
+  if (dom.modalCnpj) {
+    dom.modalCnpj.textContent = cnpjVal ? `CNPJ ${cnpjVal}` : "";
+    dom.modalCnpj.hidden = !cnpjVal;
+  }
+  if (dom.modalFiliacao) {
+    dom.modalFiliacao.textContent = filiacaoVal;
+    dom.modalFiliacao.hidden = !filiacaoVal;
+  }
+  const hasCred = Boolean(senseiVal || cnpjVal || filiacaoVal);
+  if (dom.modalCredRow) dom.modalCredRow.hidden = !hasCred;
+  if (dom.modalInfoBox) dom.modalInfoBox.hidden = !(sobreTitleVal || sobreTextVal || hasCred);
 
-  if (dom.modalScheduleList && Array.isArray(info.horarios)) {
-    dom.modalScheduleList.innerHTML = info.horarios
-      .map((item) => {
-        const linhas = Array.isArray(item.linhas) ? item.linhas : [];
+  if (dom.modalScheduleList) {
+    const normalizeDojoKey = (name) =>
+      String(name || "")
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/\s+/g, " ");
+
+    const unidades = Array.isArray(info.unidades) ? info.unidades : [];
+    const horarios = Array.isArray(info.horarios) ? info.horarios : [];
+    const usedScheduleIdx = new Set();
+
+    const mergedDojos = [];
+    unidades.forEach((u) => {
+      const nome = String(u?.nome || "").trim();
+      const professor = String(u?.professor || "").trim();
+      const endereco = String(u?.endereco || "").trim();
+      const telefone = String(u?.telefone || "").trim();
+      const key = normalizeDojoKey(nome);
+      const linhas = [];
+
+      if (key) {
+        horarios.forEach((h, hIdx) => {
+          if (normalizeDojoKey(h?.unidade) === key) {
+            usedScheduleIdx.add(hIdx);
+            if (Array.isArray(h?.linhas)) {
+              h.linhas.forEach((l) => {
+                const clean = String(l || "").trim();
+                if (clean) linhas.push(clean);
+              });
+            }
+          }
+        });
+      }
+
+      if (nome || professor || endereco || linhas.length || telefone) {
+        mergedDojos.push({ nome, professor, endereco, linhas, telefone });
+      }
+    });
+
+    horarios.forEach((h, hIdx) => {
+      if (usedScheduleIdx.has(hIdx)) return;
+      const nome = String(h?.unidade || "").trim();
+      const linhas = Array.isArray(h?.linhas)
+        ? h.linhas.map((l) => String(l || "").trim()).filter(Boolean)
+        : [];
+      if (nome || linhas.length) {
+        mergedDojos.push({ nome, professor: "", endereco: "", linhas, telefone: "" });
+      }
+    });
+
+    dom.modalScheduleList.innerHTML = mergedDojos
+      .map((dojo) => {
+        const phoneDigits = dojo.telefone.replace(/\D/g, "");
+        const phoneHtml = dojo.telefone
+          ? phoneDigits
+            ? `<a class="dojo-card-phone" href="tel:${escapeHtml(phoneDigits)}">${escapeHtml(dojo.telefone)}</a>`
+            : `<span class="dojo-card-phone">${escapeHtml(dojo.telefone)}</span>`
+          : "";
+
         return `
-          <div class="schedule-item">
-            <span class="schedule-group">${escapeHtml(item.unidade)}</span>
-            ${linhas.map((l) => `<span class="schedule-time">${escapeHtml(l)}</span>`).join("")}
+          <div class="schedule-item dojo-unified-card">
+            ${dojo.nome ? `<span class="schedule-group dojo-card-name">${escapeHtml(dojo.nome)}</span>` : ""}
+            ${dojo.professor ? `<span class="dojo-card-professor">${escapeHtml(dojo.professor)}</span>` : ""}
+            ${dojo.endereco ? `<span class="dojo-card-address">${escapeHtml(dojo.endereco)}</span>` : ""}
+            ${
+              dojo.linhas.length
+                ? `<div class="dojo-card-hours">${dojo.linhas.map((l) => `<span class="schedule-time">${escapeHtml(l)}</span>`).join("")}</div>`
+                : ""
+            }
+            ${phoneHtml}
           </div>
         `;
       })

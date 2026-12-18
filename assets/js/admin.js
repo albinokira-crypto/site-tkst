@@ -6,19 +6,19 @@
  * - Abas: Eventos, Fotos, Videos + Personalizar Site (CMS completo) + Acessos (Equipe)
  */
 
-import { CONFIG } from "../../config.js?v=20261216l";
+import { CONFIG } from "../../config.js?v=20261218a";
 import {
   getSupabaseClient,
   isCloudinaryConfigured,
   isSupabaseConfigured
-} from "./supabase-client.js?v=20261216l";
+} from "./supabase-client.js?v=20261218a";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds,
   normalizeSponsorStudents
-} from "./site-content.js?v=20261216l";
+} from "./site-content.js?v=20261218a";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -28,7 +28,7 @@ import {
   getYouTubeThumbnailUrl,
   injectCloudinaryTransform,
   sanitizeUrl
-} from "./media-utils.js?v=20261216l";
+} from "./media-utils.js?v=20261218a";
 
 const state = {
   role: "auxiliar",
@@ -43,6 +43,8 @@ const state = {
   dojobookLoaded: false,
   dojobookLoading: false,
   dojobookError: "",
+  adminPhotoFilter: "Todos",
+  selectedPhotoIds: new Set(),
   photoFiles: [],
   videoFiles: [],
   youtubeQueue: [],
@@ -100,6 +102,13 @@ const dom = {
   photoProgressBar: document.getElementById("photoProgressBar"),
   photoSubmitBtn: document.getElementById("photoSubmitBtn"),
   photosCount: document.getElementById("photosCount"),
+  adminPhotoAlbumFilters: document.getElementById("adminPhotoAlbumFilters"),
+  adminPhotoBulkBar: document.getElementById("adminPhotoBulkBar"),
+  adminPhotoSelectAll: document.getElementById("adminPhotoSelectAll"),
+  adminPhotoSelectedCount: document.getElementById("adminPhotoSelectedCount"),
+  bulkPhotoTargetSelect: document.getElementById("bulkPhotoTargetSelect"),
+  bulkPhotoCustomAlbum: document.getElementById("bulkPhotoCustomAlbum"),
+  bulkMovePhotosBtn: document.getElementById("bulkMovePhotosBtn"),
   adminPhotosList: document.getElementById("adminPhotosList"),
 
   sourceBtns: document.querySelectorAll(".source-btn"),
@@ -524,6 +533,49 @@ function setupPhotoHandlers() {
     dom.photoCustomCatWrap.hidden = dom.photoCategorySelect.value !== "__custom__";
   });
 
+  if (dom.adminPhotoSelectAll) {
+    dom.adminPhotoSelectAll.addEventListener("change", () => {
+      const visible = getFilteredAdminPhotos();
+      if (dom.adminPhotoSelectAll.checked) {
+        visible.forEach((f) => state.selectedPhotoIds.add(String(f.id)));
+      } else {
+        visible.forEach((f) => state.selectedPhotoIds.delete(String(f.id)));
+      }
+      renderAdminPhotos();
+    });
+  }
+
+  if (dom.bulkPhotoTargetSelect) {
+    dom.bulkPhotoTargetSelect.addEventListener("change", () => {
+      const isCustom = dom.bulkPhotoTargetSelect.value === "__custom__";
+      if (dom.bulkPhotoCustomAlbum) {
+        dom.bulkPhotoCustomAlbum.hidden = !isCustom;
+        if (isCustom) dom.bulkPhotoCustomAlbum.focus();
+      }
+    });
+  }
+
+  if (dom.bulkMovePhotosBtn) {
+    dom.bulkMovePhotosBtn.addEventListener("click", async () => {
+      const ids = Array.from(state.selectedPhotoIds);
+      if (!ids.length) {
+        showToast("Selecione ao menos uma foto para mover.", "error");
+        return;
+      }
+      const rawChoice = dom.bulkPhotoTargetSelect?.value || "";
+      const targetCat = rawChoice === "__custom__"
+        ? dom.bulkPhotoCustomAlbum?.value.trim() || ""
+        : rawChoice.trim();
+      if (!targetCat) {
+        showToast("Escolha o álbum de destino ou digite o nome do novo álbum.", "error");
+        if (rawChoice === "__custom__") dom.bulkPhotoCustomAlbum?.focus();
+        else dom.bulkPhotoTargetSelect?.focus();
+        return;
+      }
+      await movePhotosToAlbum(ids, targetCat);
+    });
+  }
+
   dom.photoUploadForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!isCloudinaryConfigured()) {
@@ -645,9 +697,69 @@ function clearPhotoQueue() {
   renderPhotoQueue();
 }
 
+const BASE_PHOTO_ALBUMS = ["Treinos", "Exame de Faixa", "Campeonatos", "Eventos"];
+
+function getExistingPhotoAlbums() {
+  const counts = new Map();
+  state.photos.forEach((foto) => {
+    const cat = String(foto?.categoria || "").trim();
+    if (!cat) return;
+    counts.set(cat, (counts.get(cat) || 0) + 1);
+  });
+  return Array.from(counts.entries())
+    .sort((a, b) => a[0].localeCompare(b[0], "pt-BR"))
+    .map(([name, count]) => ({ name, count }));
+}
+
+function getFilteredAdminPhotos() {
+  if (state.adminPhotoFilter === "Todos") return state.photos;
+  return state.photos.filter(
+    (foto) => String(foto?.categoria || "").trim() === state.adminPhotoFilter
+  );
+}
+
+function syncPhotoAlbumSelectors(albums) {
+  const albumNames = albums.map((a) => a.name);
+
+  if (dom.photoCategorySelect) {
+    const prevVal = dom.photoCategorySelect.value;
+    const uploadChoices = Array.from(new Set([...BASE_PHOTO_ALBUMS, ...albumNames]));
+    dom.photoCategorySelect.innerHTML =
+      uploadChoices
+        .map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`)
+        .join("") + '<option value="__custom__">Outra categoria...</option>';
+    if (prevVal === "__custom__" || uploadChoices.includes(prevVal)) {
+      dom.photoCategorySelect.value = prevVal;
+    }
+    if (dom.photoCustomCatWrap) {
+      dom.photoCustomCatWrap.hidden = dom.photoCategorySelect.value !== "__custom__";
+    }
+  }
+
+  if (dom.bulkPhotoTargetSelect) {
+    const prevTarget = dom.bulkPhotoTargetSelect.value;
+    dom.bulkPhotoTargetSelect.innerHTML =
+      '<option value="">Mover selecionadas para...</option>' +
+      albumNames
+        .map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`)
+        .join("") +
+      '<option value="__custom__">Novo álbum...</option>';
+    if (prevTarget === "__custom__" || albumNames.includes(prevTarget)) {
+      dom.bulkPhotoTargetSelect.value = prevTarget;
+    }
+    if (dom.bulkPhotoCustomAlbum) {
+      dom.bulkPhotoCustomAlbum.hidden = dom.bulkPhotoTargetSelect.value !== "__custom__";
+    }
+  }
+}
+
 async function loadAdminPhotos() {
   const supabase = getSupabaseClient();
-  const { data, error } = await supabase.from("fotos").select("*").order("created_at", { ascending: false }).limit(60);
+  const { data, error } = await supabase
+    .from("fotos")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(1000);
 
   if (error) {
     showToast("Erro ao listar fotos.", "error");
@@ -655,32 +767,177 @@ async function loadAdminPhotos() {
   }
 
   state.photos = data || [];
+  const validIds = new Set(state.photos.map((f) => String(f.id)));
+  Array.from(state.selectedPhotoIds).forEach((id) => {
+    if (!validIds.has(id)) state.selectedPhotoIds.delete(id);
+  });
+
+  const albums = getExistingPhotoAlbums();
+  if (
+    state.adminPhotoFilter !== "Todos" &&
+    !albums.some((a) => a.name === state.adminPhotoFilter)
+  ) {
+    state.adminPhotoFilter = "Todos";
+  }
+
   dom.photosCount.textContent = String(state.photos.length);
+  syncPhotoAlbumSelectors(albums);
+  renderAdminPhotos(albums);
+}
+
+function renderAdminPhotos(precomputedAlbums = null) {
+  const albums = precomputedAlbums || getExistingPhotoAlbums();
+
+  if (dom.adminPhotoAlbumFilters) {
+    if (!albums.length) {
+      dom.adminPhotoAlbumFilters.innerHTML = "";
+      dom.adminPhotoAlbumFilters.hidden = true;
+    } else {
+      dom.adminPhotoAlbumFilters.hidden = false;
+      const pills = [
+        { name: "Todos", count: state.photos.length },
+        ...albums
+      ];
+      dom.adminPhotoAlbumFilters.innerHTML = pills
+        .map(
+          (pill) => `
+            <button
+              type="button"
+              class="admin-album-pill ${pill.name === state.adminPhotoFilter ? "is-active" : ""}"
+              data-admin-album-filter="${escapeHtml(pill.name)}"
+            >
+              ${escapeHtml(pill.name)} <span>(${pill.count})</span>
+            </button>
+          `
+        )
+        .join("");
+
+      dom.adminPhotoAlbumFilters.querySelectorAll("[data-admin-album-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.adminPhotoFilter = btn.dataset.adminAlbumFilter || "Todos";
+          renderAdminPhotos();
+        });
+      });
+    }
+  }
+
+  const visiblePhotos = getFilteredAdminPhotos();
+
+  if (dom.adminPhotoBulkBar) {
+    dom.adminPhotoBulkBar.hidden = !state.photos.length;
+  }
+  if (dom.adminPhotoSelectedCount) {
+    dom.adminPhotoSelectedCount.textContent = `${state.selectedPhotoIds.size} selecionada(s)`;
+  }
+  if (dom.adminPhotoSelectAll) {
+    const allVisibleSelected =
+      visiblePhotos.length > 0 &&
+      visiblePhotos.every((f) => state.selectedPhotoIds.has(String(f.id)));
+    dom.adminPhotoSelectAll.checked = allVisibleSelected;
+  }
 
   if (!state.photos.length) {
-    dom.adminPhotosList.innerHTML = '<div class="admin-empty" style="grid-column:1/-1">Nenhuma foto publicada ainda.</div>';
+    dom.adminPhotosList.innerHTML =
+      '<div class="admin-empty" style="grid-column:1/-1">Nenhuma foto publicada ainda.</div>';
     return;
   }
 
-  dom.adminPhotosList.innerHTML = state.photos
+  if (!visiblePhotos.length) {
+    dom.adminPhotosList.innerHTML =
+      '<div class="admin-empty" style="grid-column:1/-1">Nenhuma foto neste álbum.</div>';
+    return;
+  }
+
+  const albumNames = albums.map((a) => a.name);
+
+  dom.adminPhotosList.innerHTML = visiblePhotos
     .map((foto) => {
+      const idStr = String(foto.id);
+      const currentCat = String(foto.categoria || "").trim();
       const thumb = getGalleryThumbUrl(foto.url);
+      const isSelected = state.selectedPhotoIds.has(idStr);
+      const targetOptions = albumNames
+        .filter((cat) => cat !== currentCat)
+        .map((cat) => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`)
+        .join("");
+
       return `
-        <article class="admin-photo-card">
-          <img src="${escapeHtml(thumb)}" alt="${escapeHtml(foto.legenda || foto.categoria)}" loading="lazy">
+        <article class="admin-photo-card ${isSelected ? "is-selected" : ""}">
+          <div class="admin-photo-thumb-wrap">
+            <img src="${escapeHtml(thumb)}" alt="${escapeHtml(foto.legenda || currentCat)}" loading="lazy">
+            <label class="admin-photo-select-badge" title="Selecionar foto para mover em lote">
+              <input type="checkbox" data-select-photo="${escapeHtml(idStr)}" ${isSelected ? "checked" : ""} aria-label="Selecionar foto ${escapeHtml(foto.legenda || currentCat)}">
+            </label>
+          </div>
           <div class="admin-photo-body">
             <div class="admin-photo-meta">
-              <strong>${escapeHtml(foto.categoria)}</strong>
+              <strong>${escapeHtml(currentCat || "Sem álbum")}</strong>
               <span>${escapeHtml(foto.legenda || "Sem legenda")}</span>
             </div>
-            <button type="button" class="btn btn-danger btn-sm btn-full" data-delete-photo="${escapeHtml(foto.id)}">
-              Excluir
-            </button>
+            <div class="admin-photo-move-box">
+              <select class="admin-photo-move-select" data-move-photo-select="${escapeHtml(idStr)}" aria-label="Escolher novo álbum para esta foto">
+                <option value="">Mover para álbum...</option>
+                ${targetOptions}
+                <option value="__custom__">Novo álbum...</option>
+              </select>
+              <input type="text" class="admin-photo-move-custom" placeholder="Nome do novo álbum" data-move-photo-custom="${escapeHtml(idStr)}" hidden aria-label="Nome do novo álbum">
+              <div class="admin-photo-card-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-move-photo-btn="${escapeHtml(idStr)}">Mover</button>
+                <button type="button" class="btn btn-danger btn-sm" data-delete-photo="${escapeHtml(idStr)}">Excluir</button>
+              </div>
+            </div>
           </div>
         </article>
       `;
     })
     .join("");
+
+  dom.adminPhotosList.querySelectorAll("[data-select-photo]").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const id = cb.dataset.selectPhoto;
+      if (cb.checked) state.selectedPhotoIds.add(id);
+      else state.selectedPhotoIds.delete(id);
+      cb.closest(".admin-photo-card")?.classList.toggle("is-selected", cb.checked);
+      if (dom.adminPhotoSelectedCount) {
+        dom.adminPhotoSelectedCount.textContent = `${state.selectedPhotoIds.size} selecionada(s)`;
+      }
+      if (dom.adminPhotoSelectAll) {
+        const visible = getFilteredAdminPhotos();
+        dom.adminPhotoSelectAll.checked =
+          visible.length > 0 && visible.every((f) => state.selectedPhotoIds.has(String(f.id)));
+      }
+    });
+  });
+
+  dom.adminPhotosList.querySelectorAll("[data-move-photo-select]").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      const id = sel.dataset.movePhotoSelect;
+      const customInput = dom.adminPhotosList.querySelector(`[data-move-photo-custom="${id}"]`);
+      const isCustom = sel.value === "__custom__";
+      if (customInput) {
+        customInput.hidden = !isCustom;
+        if (isCustom) customInput.focus();
+      }
+    });
+  });
+
+  dom.adminPhotosList.querySelectorAll("[data-move-photo-btn]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.movePhotoBtn;
+      const sel = dom.adminPhotosList.querySelector(`[data-move-photo-select="${id}"]`);
+      const customInput = dom.adminPhotosList.querySelector(`[data-move-photo-custom="${id}"]`);
+      const rawChoice = sel?.value || "";
+      const targetCat = rawChoice === "__custom__" ? customInput?.value.trim() || "" : rawChoice.trim();
+      if (!targetCat) {
+        showToast("Escolha o álbum de destino ou digite o nome do novo álbum.", "error");
+        if (rawChoice === "__custom__") customInput?.focus();
+        else sel?.focus();
+        return;
+      }
+      btn.disabled = true;
+      await movePhotosToAlbum([id], targetCat);
+    });
+  });
 
   dom.adminPhotosList.querySelectorAll("[data-delete-photo]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -688,6 +945,36 @@ async function loadAdminPhotos() {
       requestConfirm("Remover esta foto da galeria pública?", () => deletePhoto(id));
     });
   });
+}
+
+async function movePhotosToAlbum(photoIds, targetCategory) {
+  const cleanCat = String(targetCategory || "").trim();
+  if (!photoIds.length || !cleanCat) return;
+
+  const supabase = getSupabaseClient();
+  const { error } = await supabase
+    .from("fotos")
+    .update({ categoria: cleanCat })
+    .in("id", photoIds);
+
+  if (error) {
+    showToast(`Erro ao mover foto(s): ${error.message}`, "error");
+    return;
+  }
+
+  photoIds.forEach((id) => state.selectedPhotoIds.delete(String(id)));
+  if (dom.bulkPhotoTargetSelect) dom.bulkPhotoTargetSelect.value = "";
+  if (dom.bulkPhotoCustomAlbum) {
+    dom.bulkPhotoCustomAlbum.value = "";
+    dom.bulkPhotoCustomAlbum.hidden = true;
+  }
+  showToast(
+    photoIds.length === 1
+      ? `Foto movida para o álbum "${cleanCat}".`
+      : `${photoIds.length} fotos movidas para o álbum "${cleanCat}".`,
+    "success"
+  );
+  await loadAdminPhotos();
 }
 
 async function deletePhoto(id) {
@@ -1480,12 +1767,13 @@ function renderCmsUnitsEditor(units) {
     card.className = "editor-card";
     card.innerHTML = `
       <div class="editor-card-top">
-        <span>Unidade ${index + 1}</span>
+        <span>Dojo ${index + 1}</span>
         <button type="button" class="text-btn" data-remove-unit="${index}">Remover</button>
       </div>
-      <input type="text" placeholder="Nome da unidade" value="${escapeHtml(unit.nome || "")}" data-unit-nome="${index}">
-      <input type="text" placeholder="Professor responsável" value="${escapeHtml(unit.professor || "")}" data-unit-prof="${index}">
+      <input type="text" placeholder="Nome do dojo" value="${escapeHtml(unit.nome || "")}" data-unit-nome="${index}">
+      <input type="text" placeholder="Nome do professor do dojo (opcional)" value="${escapeHtml(unit.professor || "")}" data-unit-prof="${index}">
       <input type="text" placeholder="Endereço ou referência (opcional)" value="${escapeHtml(unit.endereco || "")}" data-unit-end="${index}">
+      <input type="tel" placeholder="Telefone do dojo (opcional)" value="${escapeHtml(unit.telefone || "")}" data-unit-tel="${index}">
     `;
     dom.cmsUnitsEditor.appendChild(card);
   });
@@ -1505,9 +1793,10 @@ function collectUnitsFromDom() {
     .map((card, i) => ({
       nome: card.querySelector(`[data-unit-nome="${i}"]`)?.value.trim() || "",
       professor: card.querySelector(`[data-unit-prof="${i}"]`)?.value.trim() || "",
-      endereco: card.querySelector(`[data-unit-end="${i}"]`)?.value.trim() || ""
+      endereco: card.querySelector(`[data-unit-end="${i}"]`)?.value.trim() || "",
+      telefone: card.querySelector(`[data-unit-tel="${i}"]`)?.value.trim() || ""
     }))
-    .filter((u) => u.nome);
+    .filter((u) => u.nome || u.professor || u.endereco || u.telefone);
 }
 
 function renderCmsSchedulesEditor(schedules) {
@@ -2866,7 +3155,7 @@ function setupCmsHandlers() {
 
   dom.addUnitBtn.addEventListener("click", () => {
     const units = collectUnitsFromDom();
-    units.push({ nome: "", professor: "", endereco: "" });
+    units.push({ nome: "", professor: "", endereco: "", telefone: "" });
     renderCmsUnitsEditor(units);
   });
 

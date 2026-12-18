@@ -26,8 +26,8 @@
   <link rel="icon" type="image/png" href="./assets/images/favicon.png">
   <link rel="preload" as="image" href="./assets/images/hero-dojo.jpg" fetchpriority="high">
 
-  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261216l">
-  <link rel="stylesheet" href="./assets/css/main.css?v=20261216l">
+  <link rel="stylesheet" href="./assets/css/tokens.css?v=20261218a">
+  <link rel="stylesheet" href="./assets/css/main.css?v=20261218a">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -309,23 +309,15 @@
 
         <div class="contact-modal-grid">
           <div class="contact-col">
-            <div class="info-box">
+            <div class="info-box" id="modalInfoBox">
               <h2 id="modalSobreTitle">Tradição, Disciplina e Credibilidade</h2>
               <p id="modalSobreText"></p>
-              <div class="info-cred-row">
+              <div class="info-cred-row" id="modalCredRow">
                 <span id="modalSensei">Sensei Diego de Brito Albino</span>
                 <span id="modalCnpj">CNPJ 48.028.952/0001-40</span>
                 <span id="modalFiliacao">Filiado à LBLA</span>
               </div>
             </div>
-
-            <h2 class="block-heading">Unidades de Treinamento</h2>
-            <div id="modalUnitsList" class="units-grid"></div>
-          </div>
-
-          <div class="contact-col">
-            <h2 class="block-heading">Horários de Treino</h2>
-            <div id="modalScheduleList" class="schedule-list"></div>
 
             <div class="contact-cta-box">
               <h2>Fale Conosco e Parcerias</h2>
@@ -355,6 +347,11 @@
               </div>
               <div class="modal-social-links" id="modalSocialLinks"></div>
             </div>
+          </div>
+
+          <div class="contact-col">
+            <h2 class="block-heading">Dojos e Horários</h2>
+            <div id="modalScheduleList" class="schedule-list"></div>
           </div>
         </div>
       </div>
@@ -483,6 +480,6 @@
 
   <div id="publicToastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/site.js?v=20261216l"></script>
+  <script type="module" src="./assets/js/site.js?v=20261218a"></script>
 </body>
 </html>

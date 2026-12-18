@@ -130,17 +130,20 @@ export const CONFIG = {
       {
         nome: "QG TKST (Capela)",
         professor: "Sensei Diego de Brito Albino",
-        endereco: ""
+        endereco: "",
+        telefone: ""
       },
       {
         nome: "Rio do Ouro",
         professor: "Sensei Diego de Brito Albino",
-        endereco: ""
+        endereco: "",
+        telefone: ""
       },
       {
         nome: "Santo Aleixo",
         professor: "Sensei Drielle Do Nascimento Correa",
-        endereco: ""
+        endereco: "",
+        telefone: ""
       }
     ],
     horarios: [
