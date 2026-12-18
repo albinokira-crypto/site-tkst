@@ -6,19 +6,20 @@
  * - Abas: Eventos, Fotos, Videos + Personalizar Site (CMS completo) + Acessos (Equipe)
  */
 
-import { CONFIG } from "../../config.js?v=20261218a";
+import { CONFIG } from "../../config.js?v=20261218e";
 import {
   getSupabaseClient,
   isCloudinaryConfigured,
   isSupabaseConfigured
-} from "./supabase-client.js?v=20261218a";
+} from "./supabase-client.js?v=20261218e";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds,
-  normalizeSponsorStudents
-} from "./site-content.js?v=20261218a";
+  normalizeSponsorStudents,
+  sortEventsByConfig
+} from "./site-content.js?v=20261218e";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -28,7 +29,7 @@ import {
   getYouTubeThumbnailUrl,
   injectCloudinaryTransform,
   sanitizeUrl
-} from "./media-utils.js?v=20261218a";
+} from "./media-utils.js?v=20261218e";
 
 const state = {
   role: "auxiliar",
@@ -83,6 +84,7 @@ const dom = {
   eventCancelEditBtn: document.getElementById("eventCancelEditBtn"),
   eventSubmitBtn: document.getElementById("eventSubmitBtn"),
   eventsCount: document.getElementById("eventsCount"),
+  eventsOrderModeSelect: document.getElementById("eventsOrderModeSelect"),
   adminEventsList: document.getElementById("adminEventsList"),
 
   photoUploadForm: document.getElementById("photoUploadForm"),
@@ -395,6 +397,22 @@ function activateTab(target) {
 function setupEventHandlers() {
   dom.eventCancelEditBtn.addEventListener("click", resetEventForm);
 
+  if (dom.eventsOrderModeSelect) {
+    dom.eventsOrderModeSelect.addEventListener("change", async () => {
+      if (state.role !== "master") return;
+      const mode = dom.eventsOrderModeSelect.value;
+      const orderIds =
+        mode === "manual"
+          ? state.events.map((ev) => String(ev.id))
+          : Array.isArray(state.cmsContent?.eventosOrdem)
+            ? state.cmsContent.eventosOrdem
+            : [];
+      await persistEventsOrder(mode, orderIds);
+      state.events = sortEventsByConfig(state.events, state.cmsContent);
+      renderAdminEventsList();
+    });
+  }
+
   dom.eventForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const supabase = getSupabaseClient();
@@ -447,8 +465,57 @@ function resetEventForm() {
   dom.eventCancelEditBtn.hidden = true;
 }
 
+async function persistEventsOrder(mode, orderIds) {
+  const supabase = getSupabaseClient();
+  if (!supabase) return false;
+
+  const validMode = ["data_asc", "data_desc", "manual"].includes(mode) ? mode : "data_asc";
+  const cleanOrder = Array.isArray(orderIds)
+    ? orderIds.map((id) => String(id || "").trim()).filter(Boolean)
+    : [];
+
+  const { data: currentRow, error: readErr } = await supabase
+    .from("site_config")
+    .select("conteudo")
+    .eq("id", 1)
+    .maybeSingle();
+
+  if (readErr) {
+    showToast(`Não foi possível ler configurações para ordenar: ${readErr.message}`, "error");
+    return false;
+  }
+
+  const baseContent =
+    currentRow?.conteudo && typeof currentRow.conteudo === "object"
+      ? { ...currentRow.conteudo }
+      : { ...(state.cmsContent || getDefaultSiteContent()) };
+
+  baseContent.eventosModoOrdem = validMode;
+  baseContent.eventosOrdem = cleanOrder;
+
+  const { error } = await supabase
+    .from("site_config")
+    .upsert({ id: 1, conteudo: baseContent }, { onConflict: "id" });
+
+  if (error) {
+    showToast(`Erro ao salvar ordem dos eventos: ${error.message}`, "error");
+    return false;
+  }
+
+  state.cmsContent = {
+    ...(state.cmsContent || getDefaultSiteContent()),
+    eventosModoOrdem: validMode,
+    eventosOrdem: cleanOrder
+  };
+  showToast("Ordem dos eventos atualizada no site!", "success");
+  return true;
+}
+
 async function loadAdminEvents() {
   const supabase = getSupabaseClient();
+  if (!state.cmsContent) {
+    state.cmsContent = await loadSiteContent();
+  }
   const { data, error } = await supabase.from("eventos").select("*").order("data_evento", { ascending: true });
 
   if (error) {
@@ -456,26 +523,46 @@ async function loadAdminEvents() {
     return;
   }
 
-  state.events = data || [];
+  state.events = sortEventsByConfig(data || [], state.cmsContent);
   dom.eventsCount.textContent = String(state.events.length);
+  if (dom.eventsOrderModeSelect) {
+    dom.eventsOrderModeSelect.value = state.cmsContent?.eventosModoOrdem || "data_asc";
+  }
 
+  renderAdminEventsList();
+}
+
+function renderAdminEventsList() {
   if (!state.events.length) {
     dom.adminEventsList.innerHTML = '<div class="admin-empty">Nenhum evento cadastrado ainda.</div>';
     return;
   }
 
+  const isMaster = state.role === "master";
+
   dom.adminEventsList.innerHTML = state.events
-    .map((ev) => {
+    .map((ev, index) => {
       const dateInfo = formatEventDate(ev.data_evento);
       return `
         <article class="admin-item admin-item-row">
-          <div class="admin-item-info">
-            <h3 class="admin-item-title">${escapeHtml(ev.titulo)}</h3>
-            <p class="admin-item-sub">
-              ${escapeHtml(dateInfo.full)}${ev.horario ? ` às ${escapeHtml(ev.horario)}` : ""} | ${escapeHtml(ev.local)} | <strong>${escapeHtml(ev.status)}</strong>
-            </p>
+          <div class="admin-event-main">
+            <span class="admin-event-pos" title="Posição no site">${index + 1}</span>
+            <div class="admin-item-info">
+              <h3 class="admin-item-title">${escapeHtml(ev.titulo)}</h3>
+              <p class="admin-item-sub">
+                ${escapeHtml(dateInfo.full)}${ev.horario ? ` às ${escapeHtml(ev.horario)}` : ""} | ${escapeHtml(ev.local)} | <strong>${escapeHtml(ev.status)}</strong>
+              </p>
+            </div>
           </div>
           <div class="admin-item-actions">
+            ${
+              isMaster
+                ? `
+                  <button type="button" class="icon-mini-btn" data-move-event="${index}" data-dir="-1" aria-label="Mover evento ${index + 1} para cima" ${index === 0 ? "disabled" : ""}>&#8593;</button>
+                  <button type="button" class="icon-mini-btn" data-move-event="${index}" data-dir="1" aria-label="Mover evento ${index + 1} para baixo" ${index === state.events.length - 1 ? "disabled" : ""}>&#8595;</button>
+                `
+                : ""
+            }
             <button type="button" class="btn btn-secondary btn-sm" data-edit-event="${escapeHtml(ev.id)}">Editar</button>
             <button type="button" class="btn btn-danger btn-sm" data-delete-event="${escapeHtml(ev.id)}">Excluir</button>
           </div>
@@ -483,6 +570,20 @@ async function loadAdminEvents() {
       `;
     })
     .join("");
+
+  dom.adminEventsList.querySelectorAll("[data-move-event]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (state.role !== "master") return;
+      const idx = Number(btn.dataset.moveEvent);
+      const targetIdx = idx + Number(btn.dataset.dir);
+      if (targetIdx < 0 || targetIdx >= state.events.length) return;
+      [state.events[idx], state.events[targetIdx]] = [state.events[targetIdx], state.events[idx]];
+      const newOrder = state.events.map((ev) => String(ev.id));
+      if (dom.eventsOrderModeSelect) dom.eventsOrderModeSelect.value = "manual";
+      renderAdminEventsList();
+      await persistEventsOrder("manual", newOrder);
+    });
+  });
 
   dom.adminEventsList.querySelectorAll("[data-edit-event]").forEach((btn) => {
     btn.addEventListener("click", () => startEditEvent(btn.dataset.editEvent));
@@ -3318,6 +3419,8 @@ function setupCmsHandlers() {
       patrocinadorSubabas: collectSponsorTabsFromDom(),
       sponsorNeedsSeeded: true,
       sponsorAdoptSeeded: true,
+      eventosModoOrdem: state.cmsContent?.eventosModoOrdem || "data_asc",
+      eventosOrdem: Array.isArray(state.cmsContent?.eventosOrdem) ? state.cmsContent.eventosOrdem : [],
       unidades: collectUnitsFromDom(),
       horarios: collectSchedulesFromDom()
     };

@@ -7,16 +7,17 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218c";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218e";
 import {
   getDefaultSiteContent,
   loadSiteContent,
   normalizeSponsorLogos,
   normalizeSponsorNeeds,
   normalizeSponsorStudents,
-  resolveEditableImageUrl
-} from "./site-content.js?v=20261218c";
-import { initBackground3D } from "./bg-3d.js?v=20261218c";
+  resolveEditableImageUrl,
+  sortEventsByConfig
+} from "./site-content.js?v=20261218e";
+import { initBackground3D } from "./bg-3d.js?v=20261218e";
 import {
   buildWhatsAppLink,
   escapeHtml,
@@ -29,7 +30,7 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sanitizeUrl
-} from "./media-utils.js?v=20261218c";
+} from "./media-utils.js?v=20261218e";
 
 const PHOTOS_PAGE_SIZE = 12;
 const VIDEOS_PAGE_SIZE = 6;
@@ -245,6 +246,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   state.siteInfo = await loadSiteContent();
   hydrateSiteContent(state.siteInfo);
+  if (Array.isArray(state.loadedEvents) && state.loadedEvents.length) {
+    renderEvents(sortEventsByConfig(state.loadedEvents, state.siteInfo));
+  }
   checkActiveAdminShortcut();
 });
 
@@ -1145,7 +1149,8 @@ async function loadEvents() {
     return;
   }
 
-  renderEvents(data || []);
+  state.loadedEvents = data || [];
+  renderEvents(sortEventsByConfig(state.loadedEvents, state.siteInfo));
 }
 
 function getStatusBadgeClass(status) {

@@ -3,9 +3,9 @@
  * Garante fallback seguro para CONFIG.DOJO_INFO caso algum campo ainda nao tenha sido personalizado.
  */
 
-import { CONFIG } from "../../config.js?v=20261218c";
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218c";
-import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261218c";
+import { CONFIG } from "../../config.js?v=20261218e";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218e";
+import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261218e";
 
 export function getDefaultSiteContent() {
   return structuredClone(CONFIG.DOJO_INFO);
@@ -238,7 +238,44 @@ export function mergeSiteContent(defaults, custom) {
     }
   });
 
+  // Preserva modo e ordem personalizada da aba Eventos
+  const validModes = new Set(["data_asc", "data_desc", "manual"]);
+  merged.eventosModoOrdem = validModes.has(custom.eventosModoOrdem) ? custom.eventosModoOrdem : "data_asc";
+  merged.eventosOrdem = Array.isArray(custom.eventosOrdem)
+    ? custom.eventosOrdem.map((id) => String(id || "").trim()).filter(Boolean)
+    : [];
+
   return merged;
+}
+
+/**
+ * Ordena eventos conforme configuracao salva no site_config (data asc/desc ou ordem manual).
+ */
+export function sortEventsByConfig(events, config = {}) {
+  const list = Array.isArray(events) ? [...events] : [];
+  const mode = config?.eventosModoOrdem || "data_asc";
+  const orderIds = Array.isArray(config?.eventosOrdem)
+    ? config.eventosOrdem.map((id) => String(id || "").trim()).filter(Boolean)
+    : [];
+
+  const byDateAsc = (a, b) =>
+    String(a?.data_evento || "").localeCompare(String(b?.data_evento || ""));
+
+  if (mode === "data_desc") {
+    return list.sort((a, b) => -byDateAsc(a, b));
+  }
+
+  if (mode === "manual" && orderIds.length) {
+    const rankMap = new Map(orderIds.map((id, idx) => [id, idx]));
+    return list.sort((a, b) => {
+      const aRank = rankMap.has(String(a?.id)) ? rankMap.get(String(a.id)) : Number.MAX_SAFE_INTEGER;
+      const bRank = rankMap.has(String(b?.id)) ? rankMap.get(String(b.id)) : Number.MAX_SAFE_INTEGER;
+      if (aRank !== bRank) return aRank - bRank;
+      return byDateAsc(a, b);
+    });
+  }
+
+  return list.sort(byDateAsc);
 }
 
 /**
