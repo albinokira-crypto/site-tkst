@@ -151,6 +151,10 @@ const dom = {
   dockWhatsapp: document.getElementById("dockWhatsapp"),
   dockFacebook: document.getElementById("dockFacebook"),
   dockInstagram: document.getElementById("dockInstagram"),
+  mobileHeaderSocials: document.getElementById("mobileHeaderSocials"),
+  mobileDockWhatsapp: document.getElementById("mobileDockWhatsapp"),
+  mobileDockFacebook: document.getElementById("mobileDockFacebook"),
+  mobileDockInstagram: document.getElementById("mobileDockInstagram"),
 
   eventosViewTitle: document.getElementById("eventosViewTitle"),
   eventosViewSubtitle: document.getElementById("eventosViewSubtitle"),
@@ -552,14 +556,23 @@ function hydrateSiteContent(info) {
   if (dom.contatoViewTitle) dom.contatoViewTitle.textContent = info.contatoTitulo || "Unidades, Horários e Contato";
   if (dom.contatoViewSubtitle) dom.contatoViewSubtitle.textContent = info.contatoSubtitulo || "";
 
-  // WhatsApp e Redes Sociais na barra flutuante vertical
+  // WhatsApp e Redes Sociais (barra flutuante no desktop + cabecalho abaixo do menu no celular)
+  const hasWhatsappNum = Boolean(String(info.whatsappNumero || "").replace(/\D/g, ""));
   const waHref = buildWhatsAppLink(info.whatsappNumero, info.whatsappMensagem);
-  [dom.heroWhatsappBtn, dom.dockWhatsapp, dom.modalWhatsappBtn].forEach((el) => {
+  [dom.heroWhatsappBtn, dom.modalWhatsappBtn].forEach((el) => {
     if (el) el.href = waHref;
   });
+  [dom.dockWhatsapp, dom.mobileDockWhatsapp].forEach((el) => {
+    if (!el) return;
+    el.href = waHref;
+    el.hidden = !hasWhatsappNum;
+  });
 
-  bindSocialDockLink(dom.dockFacebook, info.facebookUrl, "Facebook");
-  bindSocialDockLink(dom.dockInstagram, info.instagramUrl, "Instagram");
+  const hasFb = bindSocialDockLink([dom.dockFacebook, dom.mobileDockFacebook], info.facebookUrl, "Facebook");
+  const hasIg = bindSocialDockLink([dom.dockInstagram, dom.mobileDockInstagram], info.instagramUrl, "Instagram");
+  if (dom.mobileHeaderSocials) {
+    dom.mobileHeaderSocials.hidden = !(hasWhatsappNum || hasFb || hasIg);
+  }
 
   // Conteudo da aba Dojo & Horarios (campos vazios ficam ocultos automaticamente)
   const sobreTitleVal = String(info.sobreTitulo || "").trim();
@@ -694,18 +707,35 @@ function hydrateSiteContent(info) {
   }
 }
 
-function bindSocialDockLink(anchor, url, networkName) {
-  if (!anchor) return;
+function resolveConfiguredSocialUrl(url) {
   const safe = sanitizeUrl(url);
-  anchor.href = safe || "#contato";
-  anchor.onclick = (event) => {
-    const isPlaceholder =
-      !safe || safe === "https://facebook.com/" || safe === "https://instagram.com/";
-    if (isPlaceholder) {
-      event.preventDefault();
-      showPublicToast(`Link do ${networkName} em atualização pelo Dojo.`);
+  if (!safe) return "";
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const path = parsed.pathname.replace(/\/+$/, "");
+    if ((host === "facebook.com" || host === "instagram.com") && !path) {
+      return "";
     }
-  };
+  } catch {
+    return "";
+  }
+  return safe;
+}
+
+function bindSocialDockLink(anchors, url) {
+  const list = Array.isArray(anchors) ? anchors : [anchors];
+  const configuredUrl = resolveConfiguredSocialUrl(url);
+  const isVisible = Boolean(configuredUrl);
+
+  list.forEach((anchor) => {
+    if (!anchor) return;
+    anchor.hidden = !isVisible;
+    anchor.href = configuredUrl || "#contato";
+    anchor.onclick = null;
+  });
+
+  return isVisible;
 }
 
 function renderSponsorSection(info) {

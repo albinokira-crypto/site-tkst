@@ -431,8 +431,68 @@ button {
   }
 
   .menu-toggle,
-  .mobile-drawer {
+  .mobile-drawer,
+  .mobile-header-socials {
     display: none !important;
+  }
+}
+
+@media (max-width: 1019px) {
+  .site-header {
+    padding-block: 6px;
+  }
+
+  .site-header .nav-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    column-gap: 8px;
+    row-gap: 4px;
+    align-items: start;
+  }
+
+  .brand-link {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    align-self: start;
+  }
+
+  .nav-actions {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: start;
+  }
+
+  .menu-toggle {
+    width: 36px;
+    height: 36px;
+  }
+
+  .mobile-header-socials {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: end;
+    align-self: end;
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .mobile-dock-btn {
+    width: 26px;
+    height: 26px;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+  }
+
+  .social-dock {
+    display: none !important;
+  }
+
+  .ranking-card {
+    margin-right: 0 !important;
   }
 }
 
@@ -641,10 +701,6 @@ button {
 
   .hero-cta-group {
     display: none;
-  }
-
-  .ranking-card {
-    margin-right: 52px;
   }
 
   .stage-quick-tabs {
