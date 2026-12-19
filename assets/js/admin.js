@@ -195,6 +195,11 @@ const dom = {
   cmsBgUploadBar: document.getElementById("cmsBgUploadBar"),
   cmsInicioBgControls: document.getElementById("cmsInicioBgControls"),
   cmsTabBgsEditor: document.getElementById("cmsTabBgsEditor"),
+  cmsSponsorBgEditor: document.getElementById("cmsSponsorBgEditor"),
+  cmsSponsorBgUploadProgress: document.getElementById("cmsSponsorBgUploadProgress"),
+  cmsSponsorBgUploadText: document.getElementById("cmsSponsorBgUploadText"),
+  cmsSponsorBgUploadPct: document.getElementById("cmsSponsorBgUploadPct"),
+  cmsSponsorBgUploadBar: document.getElementById("cmsSponsorBgUploadBar"),
   cmsSponsorTabsEditor: document.getElementById("cmsSponsorTabsEditor"),
   addSponsorSubtabBtn: document.getElementById("addSponsorSubtabBtn"),
   cmsUnitsEditor: document.getElementById("cmsUnitsEditor"),
@@ -386,7 +391,10 @@ function activateTab(target) {
     panel.hidden = panel.id !== `tab-${target}`;
   });
   if (dom.cmsTopSaveBtn) {
-    dom.cmsTopSaveBtn.hidden = !(target === "personalizar" && state.role === "master");
+    dom.cmsTopSaveBtn.hidden = !(
+      (target === "personalizar" || target === "patrocinador") &&
+      state.role === "master"
+    );
   }
 }
 
@@ -1888,20 +1896,33 @@ function collectBgFramingFromContainer(containerEl, tabKey, defaultOpacity = 32)
   };
 }
 
-function renderCmsTabBgsEditor(info) {
-  if (!dom.cmsTabBgsEditor) return;
-  dom.cmsTabBgsEditor.replaceChildren();
+function getTabBgEditorContainer(tabKey) {
+  return tabKey === "patrocinador" ? dom.cmsSponsorBgEditor : dom.cmsTabBgsEditor;
+}
 
-  const progressEls = {
+function renderCmsTabBgsEditor(info) {
+  if (dom.cmsTabBgsEditor) dom.cmsTabBgsEditor.replaceChildren();
+  if (dom.cmsSponsorBgEditor) dom.cmsSponsorBgEditor.replaceChildren();
+
+  const generalProgressEls = {
     wrap: dom.cmsBgUploadProgress,
     text: dom.cmsBgUploadText,
     pct: dom.cmsBgUploadPct,
     bar: dom.cmsBgUploadBar
   };
+  const sponsorProgressEls = {
+    wrap: dom.cmsSponsorBgUploadProgress,
+    text: dom.cmsSponsorBgUploadText,
+    pct: dom.cmsSponsorBgUploadPct,
+    bar: dom.cmsSponsorBgUploadBar
+  };
 
   const tabConfigs = info.tabBgConfig || {};
 
   TAB_BACKGROUND_DEFS.forEach((def) => {
+    const targetContainer = getTabBgEditorContainer(def.tabKey);
+    if (!targetContainer) return;
+    const progressEls = def.tabKey === "patrocinador" ? sponsorProgressEls : generalProgressEls;
     const rawVal = (info[def.key] || "").trim();
     const imgUrl = sanitizeUrl(rawVal, "");
     const inputId = `cmsBg-${def.key}`;
@@ -1913,7 +1934,7 @@ function renderCmsTabBgsEditor(info) {
         <img class="media-preview-hero" src="${escapeHtml(imgUrl)}" alt="Fundo da ${escapeHtml(def.label)}" data-tab-bg-preview="${def.key}" ${imgUrl ? "" : "hidden"}>
         <div class="media-edit-controls">
           <label for="${inputId}">${escapeHtml(def.label)}</label>
-          <input id="${inputId}" type="text" placeholder="Em branco = usa o fundo da tela inicial" value="${escapeHtml(rawVal)}" data-tab-bg-url="${def.key}">
+          <input id="${inputId}" form="cmsForm" type="text" placeholder="Em branco = usa o fundo da tela inicial" value="${escapeHtml(rawVal)}" data-tab-bg-url="${def.key}">
           <div class="inline-btn-row">
             <label class="btn btn-secondary btn-sm file-btn">
               Enviar Imagem (Upload)
@@ -1925,7 +1946,7 @@ function renderCmsTabBgsEditor(info) {
       </div>
       <div class="bg-framing-wrap" data-tab-bg-framing="${def.tabKey}"></div>
     `;
-    dom.cmsTabBgsEditor.appendChild(card);
+    targetContainer.appendChild(card);
 
     const mediaBox = card.querySelector(".media-edit-box");
     const previewImg = card.querySelector(`[data-tab-bg-preview="${def.key}"]`);
@@ -1962,7 +1983,8 @@ function renderCmsTabBgsEditor(info) {
 function collectTabBackgroundsFromDom() {
   const result = {};
   TAB_BACKGROUND_DEFS.forEach((def) => {
-    const input = dom.cmsTabBgsEditor?.querySelector(`[data-tab-bg-url="${def.key}"]`);
+    const container = getTabBgEditorContainer(def.tabKey);
+    const input = container?.querySelector(`[data-tab-bg-url="${def.key}"]`);
     result[def.key] = input ? input.value.trim() : "";
   });
 
@@ -1970,7 +1992,8 @@ function collectTabBackgroundsFromDom() {
     inicio: collectBgFramingFromContainer(dom.cmsInicioBgControls, "inicio", 45)
   };
   TAB_BACKGROUND_DEFS.forEach((def) => {
-    tabBgConfig[def.tabKey] = collectBgFramingFromContainer(dom.cmsTabBgsEditor, def.tabKey, 32);
+    const container = getTabBgEditorContainer(def.tabKey);
+    tabBgConfig[def.tabKey] = collectBgFramingFromContainer(container, def.tabKey, 32);
   });
   result.tabBgConfig = tabBgConfig;
   return result;

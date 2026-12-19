@@ -108,6 +108,9 @@
         <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="videos">
           Subir Vídeos
         </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="patrocinador" data-master-only hidden>
+          Área do Patrocinador
+        </button>
         <button type="button" class="admin-tab" role="tab" aria-selected="false" data-tab="personalizar" data-master-only hidden>
           Personalizar Site
         </button>
@@ -416,7 +419,89 @@
       </section>
 
       <!-- ================================================================
-           ABA 4: PERSONALIZAR SITE (CMS COMPLETO - EXCLUSIVO MESTRE)
+           ABA 4: ÁREA DO PATROCINADOR (EXCLUSIVO MESTRE)
+           ================================================================ -->
+      <section id="tab-patrocinador" class="tab-panel" role="tabpanel" hidden>
+        <div class="cms-grid">
+          <!-- Bloco Título e Subtítulo da Aba -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <div>
+                <h2>Cabeçalho da Aba</h2>
+                <p class="field-hint">Define o título e o subtítulo exibidos no topo da Área do Patrocinador no site público.</p>
+              </div>
+            </div>
+
+            <div class="stack-form">
+              <div class="field-group">
+                <label for="cmsPatrocinadorTitulo">Título da Aba Área do Patrocinador</label>
+                <input id="cmsPatrocinadorTitulo" form="cmsForm" type="text">
+              </div>
+              <div class="field-group">
+                <label for="cmsPatrocinadorSubtitulo">Subtítulo da Aba Área do Patrocinador</label>
+                <input id="cmsPatrocinadorSubtitulo" form="cmsForm" type="text">
+              </div>
+            </div>
+          </div>
+
+          <!-- Bloco Imagem de Fundo da Aba -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <div>
+                <h2>Imagem de Fundo</h2>
+                <p class="field-hint">Se ficar em branco, a aba usa automaticamente a foto da tela inicial.</p>
+              </div>
+            </div>
+
+            <div id="cmsSponsorBgUploadProgress" class="progress-box" hidden>
+              <div class="progress-meta">
+                <span id="cmsSponsorBgUploadText">Enviando imagem...</span>
+                <span id="cmsSponsorBgUploadPct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div id="cmsSponsorBgUploadBar" class="progress-fill"></div>
+              </div>
+            </div>
+
+            <div id="cmsSponsorBgEditor"></div>
+          </div>
+
+          <!-- Bloco Sub-abas da Area do Patrocinador -->
+          <div class="panel-card cms-span-2">
+            <div class="panel-card-header">
+              <div>
+                <h2>Sub-abas da Área do Patrocinador</h2>
+                <p class="field-hint">Adicione, reordene ou edite o nome e o conteúdo de cada sub-aba exibida aos patrocinadores no site público.</p>
+              </div>
+              <div class="panel-header-actions">
+                <button type="button" id="addSponsorSubtabBtn" class="btn btn-secondary btn-sm">+ Nova Sub-aba</button>
+                <button type="submit" form="cmsForm" class="btn btn-primary btn-sm" data-cms-submit>Salvar Alterações</button>
+              </div>
+            </div>
+
+            <div id="cmsSponsorUploadProgress" class="progress-box" hidden>
+              <div class="progress-meta">
+                <span id="cmsSponsorUploadText">Enviando imagem...</span>
+                <span id="cmsSponsorUploadPct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div id="cmsSponsorUploadBar" class="progress-fill"></div>
+              </div>
+            </div>
+
+            <div id="cmsSponsorTabsEditor" class="editor-stack"></div>
+
+            <div class="cms-save-bar">
+              <button type="submit" form="cmsForm" class="btn btn-primary" data-cms-submit>
+                Salvar Alterações da Área do Patrocinador
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           ABA 5: PERSONALIZAR SITE (CMS COMPLETO - EXCLUSIVO MESTRE)
            ================================================================ -->
       <section id="tab-personalizar" class="tab-panel" role="tabpanel" hidden>
         <form id="cmsForm" class="cms-grid">
@@ -587,17 +672,6 @@
                   <input id="cmsContatoSubtitulo" type="text">
                 </div>
               </div>
-
-              <div class="field-row">
-                <div class="field-group">
-                  <label for="cmsPatrocinadorTitulo">Título da Aba Área do Patrocinador</label>
-                  <input id="cmsPatrocinadorTitulo" type="text">
-                </div>
-                <div class="field-group">
-                  <label for="cmsPatrocinadorSubtitulo">Subtítulo da Aba Área do Patrocinador</label>
-                  <input id="cmsPatrocinadorSubtitulo" type="text">
-                </div>
-              </div>
             </div>
           </div>
 
@@ -659,32 +733,6 @@
             <div id="cmsTabBgsEditor" class="cms-bg-grid"></div>
           </div>
 
-          <!-- Bloco Sub-abas da Area do Patrocinador -->
-          <div class="panel-card cms-span-2">
-            <div class="panel-card-header">
-              <div>
-                <h2>Sub-abas da Área do Patrocinador</h2>
-                <p class="field-hint">Adicione, reordene ou edite o nome e o conteúdo de cada sub-aba exibida aos patrocinadores no site público.</p>
-              </div>
-              <div class="panel-header-actions">
-                <button type="button" id="addSponsorSubtabBtn" class="btn btn-secondary btn-sm">+ Nova Sub-aba</button>
-                <button type="submit" class="btn btn-primary btn-sm" data-cms-submit>Salvar Alterações</button>
-              </div>
-            </div>
-
-            <div id="cmsSponsorUploadProgress" class="progress-box" hidden>
-              <div class="progress-meta">
-                <span id="cmsSponsorUploadText">Enviando imagem...</span>
-                <span id="cmsSponsorUploadPct">0%</span>
-              </div>
-              <div class="progress-track">
-                <div id="cmsSponsorUploadBar" class="progress-fill"></div>
-              </div>
-            </div>
-
-            <div id="cmsSponsorTabsEditor" class="editor-stack"></div>
-          </div>
-
           <!-- Bloco Unidades & Horarios -->
           <div class="panel-card cms-span-2">
             <div class="panel-card-header">
@@ -722,7 +770,7 @@
       </section>
 
       <!-- ================================================================
-           ABA 5: ACESSOS / EQUIPE (EXCLUSIVO MESTRE PRINCIPAL)
+           ABA 6: ACESSOS / EQUIPE (EXCLUSIVO MESTRE PRINCIPAL)
            ================================================================ -->
       <section id="tab-acessos" class="tab-panel" role="tabpanel" hidden>
         <div class="admin-two-col">
@@ -787,6 +835,6 @@
 
   <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/admin.js?v=20261218e"></script>
+  <script type="module" src="./assets/js/admin.js?v=20261219a"></script>
 </body>
 </html>
