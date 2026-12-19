@@ -22,5 +22,7 @@
 /README.md
 /DESIGN.md
 /site-tkst.md
+# Served directly by worker.js to avoid html_handling 307 redirect
+/google22d7dd38892eea5c.html
 node_modules
 __pycache__
