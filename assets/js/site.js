@@ -151,7 +151,7 @@ const dom = {
   dockWhatsapp: document.getElementById("dockWhatsapp"),
   dockFacebook: document.getElementById("dockFacebook"),
   dockInstagram: document.getElementById("dockInstagram"),
-  mobileHeaderSocials: document.getElementById("mobileHeaderSocials"),
+  mobileHeroSocials: document.getElementById("mobileHeroSocials"),
   mobileDockWhatsapp: document.getElementById("mobileDockWhatsapp"),
   mobileDockFacebook: document.getElementById("mobileDockFacebook"),
   mobileDockInstagram: document.getElementById("mobileDockInstagram"),
@@ -556,7 +556,7 @@ function hydrateSiteContent(info) {
   if (dom.contatoViewTitle) dom.contatoViewTitle.textContent = info.contatoTitulo || "Unidades, Horários e Contato";
   if (dom.contatoViewSubtitle) dom.contatoViewSubtitle.textContent = info.contatoSubtitulo || "";
 
-  // WhatsApp e Redes Sociais (barra flutuante no desktop + cabecalho abaixo do menu no celular)
+  // WhatsApp e Redes Sociais (barra flutuante no desktop + hero acima da citacao no celular)
   const hasWhatsappNum = Boolean(String(info.whatsappNumero || "").replace(/\D/g, ""));
   const waHref = buildWhatsAppLink(info.whatsappNumero, info.whatsappMensagem);
   [dom.heroWhatsappBtn, dom.modalWhatsappBtn].forEach((el) => {
@@ -570,8 +570,8 @@ function hydrateSiteContent(info) {
 
   const hasFb = bindSocialDockLink([dom.dockFacebook, dom.mobileDockFacebook], info.facebookUrl, "Facebook");
   const hasIg = bindSocialDockLink([dom.dockInstagram, dom.mobileDockInstagram], info.instagramUrl, "Instagram");
-  if (dom.mobileHeaderSocials) {
-    dom.mobileHeaderSocials.hidden = !(hasWhatsappNum || hasFb || hasIg);
+  if (dom.mobileHeroSocials) {
+    dom.mobileHeroSocials.hidden = !(hasWhatsappNum || hasFb || hasIg);
   }
 
   // Conteudo da aba Dojo & Horarios (campos vazios ficam ocultos automaticamente)
