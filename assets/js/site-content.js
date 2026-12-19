@@ -3,9 +3,9 @@
  * Garante fallback seguro para CONFIG.DOJO_INFO caso algum campo ainda nao tenha sido personalizado.
  */
 
-import { CONFIG } from "../../config.js?v=20261218e";
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218e";
-import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261218e";
+import { CONFIG } from "../../config.js?v=20261219b";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261219b";
+import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261219b";
 
 export function getDefaultSiteContent() {
   return structuredClone(CONFIG.DOJO_INFO);
@@ -218,7 +218,7 @@ export function mergeSiteContent(defaults, custom) {
     }
   });
 
-  // Permite limpar links opcionais, textos do topo e fundos por aba explicitamente
+  // Permite limpar links opcionais, textos do topo/hero e fundos por aba explicitamente
   [
     "nomeCompleto",
     "nomeCurto",
@@ -227,6 +227,18 @@ export function mergeSiteContent(defaults, custom) {
     "matriculaUrl",
     "cnpj",
     "subtitulo",
+    "senseiResponsavel",
+    "heroEyebrow",
+    "heroTitulo",
+    "fraseKarate",
+    "heroCtaTexto",
+    "sobreTitulo",
+    "sobreTexto",
+    "eventosSubtitulo",
+    "fotosSubtitulo",
+    "videosSubtitulo",
+    "contatoSubtitulo",
+    "patrocinadorSubtitulo",
     "eventosBgUrl",
     "fotosBgUrl",
     "videosBgUrl",

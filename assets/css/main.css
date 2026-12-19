@@ -248,7 +248,7 @@ button {
   }
 }
 
-.brand-text span {
+.brand-text > span {
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.1em;
@@ -257,6 +257,69 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.brand-sub-sep {
+  white-space: pre;
+}
+
+@media (max-width: 639px) {
+  .site-header {
+    padding-block: 6px;
+  }
+
+  .site-header .nav-inner {
+    gap: 8px;
+  }
+
+  .brand-link {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .brand-link img {
+    height: 54px;
+  }
+
+  .brand-text {
+    margin-top: 0;
+    gap: 2px;
+  }
+
+  .brand-text strong {
+    font-size: clamp(0.6rem, 3.05vw, 0.88rem);
+    letter-spacing: 0.012em;
+    line-height: 1.08;
+    white-space: nowrap;
+  }
+
+  .brand-text > span {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    font-size: clamp(0.58rem, 2.4vw, 0.68rem);
+    letter-spacing: 0.07em;
+    line-height: 1.18;
+  }
+
+  .brand-sub-sep {
+    display: none;
+  }
+
+  .brand-sub-primary,
+  .brand-sub-secondary {
+    display: block;
+    white-space: nowrap;
+  }
+
+  .info-cred-row {
+    flex-direction: column;
+    gap: 4px;
+  }
 }
 
 .nav-desktop {

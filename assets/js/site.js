@@ -16,7 +16,7 @@ import {
   normalizeSponsorStudents,
   resolveEditableImageUrl,
   sortEventsByConfig
-} from "./site-content.js?v=20261218e";
+} from "./site-content.js?v=20261219b";
 import { initBackground3D } from "./bg-3d.js?v=20261218e";
 import {
   buildWhatsAppLink,
@@ -491,17 +491,52 @@ function hydrateSiteContent(info) {
     dom.headerDojoName.hidden = !topName;
   }
   if (dom.headerDojoSub) {
-    const subParts = [info.nomeCurto, info.subtitulo].filter(Boolean);
-    dom.headerDojoSub.textContent = subParts.join(" · ");
+    const subParts = [info.nomeCurto, info.subtitulo]
+      .map((p) => String(p || "").trim())
+      .filter(Boolean);
+    dom.headerDojoSub.textContent = "";
+    if (subParts.length >= 2) {
+      const primaryEl = document.createElement("span");
+      primaryEl.className = "brand-sub-primary";
+      primaryEl.textContent = subParts[0];
+
+      const sepEl = document.createElement("span");
+      sepEl.className = "brand-sub-sep";
+      sepEl.setAttribute("aria-hidden", "true");
+      sepEl.textContent = " · ";
+
+      const secondaryEl = document.createElement("span");
+      secondaryEl.className = "brand-sub-secondary";
+      secondaryEl.textContent = subParts.slice(1).join(" · ");
+
+      dom.headerDojoSub.append(primaryEl, sepEl, secondaryEl);
+    } else if (subParts.length === 1) {
+      const singleEl = document.createElement("span");
+      singleEl.className = "brand-sub-primary";
+      singleEl.textContent = subParts[0];
+      dom.headerDojoSub.append(singleEl);
+    }
     dom.headerDojoSub.hidden = subParts.length === 0;
   }
   if (dom.brandHomeLink && info.nomeCompleto) {
     dom.brandHomeLink.setAttribute("aria-label", `Voltar para a página inicial - ${info.nomeCompleto}`);
   }
 
-  if (dom.heroEyebrow) dom.heroEyebrow.textContent = info.heroEyebrow;
-  if (dom.heroTitle) dom.heroTitle.textContent = info.heroTitulo;
-  if (dom.heroQuote) dom.heroQuote.textContent = info.fraseKarate;
+  if (dom.heroEyebrow) {
+    const eyebrowVal = String(info.heroEyebrow ?? "").trim();
+    dom.heroEyebrow.textContent = eyebrowVal;
+    dom.heroEyebrow.hidden = !eyebrowVal;
+  }
+  if (dom.heroTitle) {
+    const heroTitleVal = String(info.heroTitulo ?? "").trim();
+    dom.heroTitle.textContent = heroTitleVal;
+    dom.heroTitle.hidden = !heroTitleVal;
+  }
+  if (dom.heroQuote) {
+    const heroQuoteVal = String(info.fraseKarate ?? "").trim();
+    dom.heroQuote.textContent = heroQuoteVal;
+    dom.heroQuote.hidden = !heroQuoteVal;
+  }
   if (dom.heroCtaLabel) dom.heroCtaLabel.textContent = info.heroCtaTexto || "Fale Conosco no WhatsApp";
 
   // Titulos e subtitulos das abas

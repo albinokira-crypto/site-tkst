@@ -19,7 +19,7 @@ import {
   normalizeSponsorNeeds,
   normalizeSponsorStudents,
   sortEventsByConfig
-} from "./site-content.js?v=20261218e";
+} from "./site-content.js?v=20261219b";
 import {
   escapeHtml,
   extractYouTubeId,
