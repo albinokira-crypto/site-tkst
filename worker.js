@@ -925,6 +925,17 @@ async function handleExamConfirmedApi(request, env, ctx) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Serve o arquivo de verificacao do Google Search Console com HTTP 200 direto,
+    // evitando o redirect 307 de html_handling ("drop-trailing-slash").
+    if (url.pathname === "/google22d7dd38892eea5c.html") {
+      return new Response("google-site-verification: google22d7dd38892eea5c.html", {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=300"
+        }
+      });
+    }
     if (url.pathname === "/api/ranking") {
       return handleRankingApi(request, ctx);
     }
