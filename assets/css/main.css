@@ -447,12 +447,22 @@ button {
   }
 
   .mobile-hero-socials {
+    float: right;
+    clear: right;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: flex-end;
-    gap: 10px;
-    width: 100%;
-    margin: 0 0 12px;
+    gap: 8px;
+    margin: 2px 0 8px 14px;
+  }
+
+  .hero-quote {
+    margin-bottom: 18px;
+  }
+
+  .hero-cta-group,
+  .stage-quick-tabs {
+    clear: both;
   }
 
   .mobile-dock-btn {
