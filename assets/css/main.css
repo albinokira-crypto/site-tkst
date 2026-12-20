@@ -274,16 +274,17 @@ button {
 
   .site-header .nav-inner {
     min-height: 62px;
-    gap: 8px;
+    padding-inline: 10px;
+    gap: 6px;
   }
 
   .brand-link {
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
 
   .brand-link img {
-    height: 54px;
+    height: 50px;
   }
 
   .brand-text {
@@ -291,10 +292,26 @@ button {
   }
 
   .brand-text strong {
-    font-size: clamp(0.6rem, 3.05vw, 0.88rem);
-    letter-spacing: 0.012em;
+    font-size: clamp(0.62rem, 3.1vw, 0.88rem);
+    letter-spacing: 0.008em;
     line-height: 1.08;
     white-space: nowrap;
+  }
+
+  .nav-actions {
+    flex-shrink: 0;
+  }
+
+  .menu-toggle {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .menu-toggle svg {
+    width: 18px;
+    height: 18px;
   }
 
   .brand-text > span {
