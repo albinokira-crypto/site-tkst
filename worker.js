@@ -124,6 +124,66 @@ async function fetchSyncNode(nodePath) {
   }
 }
 
+function isTechnicalRankId(val) {
+  const s = String(val || "").trim();
+  if (!s) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) return true;
+  if (/^(std_|cand_|temp_|app_)/i.test(s)) return true;
+  return false;
+}
+
+function isWeakRankLabel(val) {
+  const low = String(val || "").toLowerCase().trim();
+  return isTechnicalRankId(val) || low === "aluno" || low === "aluno tkst" || low === "participante tkst";
+}
+
+function cleanRankDojoLabel(rawDojo) {
+  const s = String(rawDojo || "TKST")
+    .replace(/^TKST\s+/i, "")
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s || "TKST";
+}
+
+function parseKyuNumber(rawKyu, rawBelt) {
+  if (rawKyu !== undefined && rawKyu !== null && String(rawKyu).trim() !== "") {
+    const kMatch = String(rawKyu).match(/(-?\d+)/);
+    if (kMatch) {
+      const n = parseInt(kMatch[1], 10);
+      if (!Number.isNaN(n) && !/dan/i.test(String(rawKyu))) return n;
+      if (!Number.isNaN(n) && /dan/i.test(String(rawKyu))) return 0;
+    }
+  }
+  const order = resolveKyuRankOrder(rawBelt, "");
+  return order === null ? undefined : order;
+}
+
+async function fetchDojobookRankingDirectory(env) {
+  const dbUrl = String(env?.DOJOBOOK_SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const dbKey = String(env?.DOJOBOOK_SUPABASE_SERVICE_KEY || "").trim();
+  if (!dbUrl || !dbKey) return [];
+  try {
+    const queryUrl =
+      `${dbUrl}/rest/v1/alunos` +
+      `?select=id,nome,graduacao_atual,kyu_dan_atual,dojos(nome)&limit=500`;
+    const res = await fetch(queryUrl, {
+      signal: withTimeoutSignal(8000),
+      headers: {
+        apikey: dbKey,
+        Authorization: `Bearer ${dbKey}`,
+        Accept: "application/json"
+      }
+    });
+    if (!res.ok) return [];
+    const rows = await res.json().catch(() => []);
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
 function computeKyuRanking({
   studentsRaw,
   submissionsRaw,
@@ -133,7 +193,8 @@ function computeKyuRanking({
   rankingResetAtRaw,
   rankingPausedRaw,
   rankingPausedAtRaw,
-  studentRolesRaw
+  studentRolesRaw,
+  dojobookDirectoryRaw
 }) {
   const rolesMap = studentRolesRaw && typeof studentRolesRaw === "object" ? studentRolesRaw : {};
   const students = toList(studentsRaw).filter(Boolean).map((s) => {
@@ -176,6 +237,9 @@ function computeKyuRanking({
       allStudentsByKey.set(s.id, s);
       studentsMapFast.set(s.id, s);
     }
+    if (s.dojobookId) {
+      allStudentsByKey.set(String(s.dojobookId).trim(), s);
+    }
     if (s.username) {
       const u = s.username.toLowerCase().trim();
       studentsMapFast.set(s.username, s);
@@ -186,25 +250,82 @@ function computeKyuRanking({
     }
   });
 
+  // Mapa de nomes reais vindos de dojobook e submissions para eliminar UUIDs crus
+  const dbByKey = new Map();
+  const dbByNormName = new Map();
+  toList(dojobookDirectoryRaw).forEach((d) => {
+    if (!d || !d.nome || isWeakRankLabel(d.nome)) return;
+    const dojoObj = Array.isArray(d.dojos) ? d.dojos[0] : d.dojos;
+    const beltLabel = formatStudentGraduacao(d.graduacao_atual, d.kyu_dan_atual);
+    const rec = {
+      id: d.id ? String(d.id).trim() : "",
+      nome: String(d.nome).trim(),
+      dojo: cleanRankDojoLabel(dojoObj?.nome || "TKST"),
+      currentBelt: beltLabel === "Em formação" ? "" : beltLabel,
+      currentKyu: parseKyuNumber(d.kyu_dan_atual, d.graduacao_atual)
+    };
+    if (rec.id && !dbByKey.has(rec.id.toLowerCase())) dbByKey.set(rec.id.toLowerCase(), rec);
+    const nKey = normalizeName(rec.nome);
+    if (nKey && !dbByNormName.has(nKey)) dbByNormName.set(nKey, rec);
+  });
+
+  const subRealNameByKey = new Map();
+  submissions.forEach((sub) => {
+    if (!sub || !sub.studentId || !sub.studentName || isWeakRankLabel(sub.studentName)) return;
+    const k = String(sub.studentId).trim().toLowerCase();
+    if (!subRealNameByKey.has(k)) {
+      subRealNameByKey.set(k, {
+        nome: String(sub.studentName).trim(),
+        belt: sub.studentBelt || "",
+        kyu: sub.studentKyu
+      });
+    }
+  });
+
   const rankingResetTime = rankingResetAtRaw ? new Date(rankingResetAtRaw).getTime() : 0;
   const rankingPaused = Boolean(rankingPausedRaw === true || rankingPausedRaw === "true");
   const rankingPausedTime = rankingPaused && rankingPausedAtRaw ? new Date(rankingPausedAtRaw).getTime() : 0;
 
   const studentMap = new Map();
+  const studentKeyByAlias = new Map();
   const studentKeyByUser = new Map();
   const studentKeyByName = new Map();
 
   const registerStudentCandidate = (key, data) => {
     if (!key || !data) return;
-    studentMap.set(key, data);
+    const existing = studentMap.get(key);
+    if (existing) {
+      if (isWeakRankLabel(existing.fullName) && !isWeakRankLabel(data.fullName)) {
+        existing.fullName = data.fullName;
+      }
+      if ((!existing.dojo || existing.dojo === "TKST") && data.dojo && data.dojo !== "TKST") {
+        existing.dojo = data.dojo;
+      }
+      if ((!existing.currentBelt || !/^faixa\b/i.test(existing.currentBelt)) && data.currentBelt) {
+        existing.currentBelt = data.currentBelt;
+      }
+      if (Array.isArray(data.aliasIds)) {
+        const merged = new Set([...(existing.aliasIds || []), ...data.aliasIds]);
+        existing.aliasIds = Array.from(merged);
+      }
+    } else {
+      studentMap.set(key, { ...data, aliasIds: Array.isArray(data.aliasIds) ? Array.from(new Set(data.aliasIds)) : [] });
+    }
+    if (Array.isArray(data.aliasIds)) {
+      data.aliasIds.forEach((aId) => {
+        const cleanAlias = String(aId || "").trim();
+        if (cleanAlias && !studentKeyByAlias.has(cleanAlias)) studentKeyByAlias.set(cleanAlias, key);
+      });
+    }
     const u = (data.username || "").toLowerCase().trim();
     const n = normalizeName(data.fullName);
-    if (u && u !== "aluno" && !studentKeyByUser.has(u)) studentKeyByUser.set(u, key);
-    if (n && n !== "aluno" && n !== "aluno tkst" && !studentKeyByName.has(n)) studentKeyByName.set(n, key);
+    if (u && u !== "aluno" && !isTechnicalRankId(u) && !studentKeyByUser.has(u)) studentKeyByUser.set(u, key);
+    if (n && !isWeakRankLabel(data.fullName) && !studentKeyByName.has(n)) studentKeyByName.set(n, key);
   };
 
   const resolveStudentMapKey = (id, username, name) => {
     if (id && studentMap.has(id)) return id;
+    if (id && studentKeyByAlias.has(id)) return studentKeyByAlias.get(id);
     const u = (username || "").toLowerCase().trim();
     if (u && studentKeyByUser.has(u)) return studentKeyByUser.get(u);
     const n = normalizeName(name);
@@ -212,36 +333,117 @@ function computeKyuRanking({
     return null;
   };
 
+  const resolveParticipantProfile = (rawId, rawUser, rawName, fallbackBelt, fallbackKyu) => {
+    const idStr = String(rawId || "").trim();
+    const idLow = idStr.toLowerCase();
+    const userLow = String(rawUser || "").toLowerCase().trim();
+    const nNorm = !isWeakRankLabel(rawName) ? normalizeName(rawName) : "";
+
+    const knownStd = (idStr && allStudentsByKey.get(idStr)) || (userLow && allStudentsByKey.get(userLow)) || null;
+    const dbMatch =
+      (idLow && dbByKey.get(idLow)) ||
+      (userLow && dbByKey.get(userLow)) ||
+      (knownStd && knownStd.dojobookId && dbByKey.get(String(knownStd.dojobookId).trim().toLowerCase())) ||
+      (nNorm && dbByNormName.get(nNorm)) ||
+      (knownStd && knownStd.name && dbByNormName.get(normalizeName(knownStd.name))) ||
+      null;
+    const subMatch = (idLow && subRealNameByKey.get(idLow)) || null;
+
+    let finalName = "";
+    if (knownStd && !isWeakRankLabel(knownStd.name)) finalName = String(knownStd.name).trim();
+    else if (dbMatch && !isWeakRankLabel(dbMatch.nome)) finalName = dbMatch.nome;
+    else if (!isWeakRankLabel(rawName)) finalName = String(rawName).trim();
+    else if (subMatch && !isWeakRankLabel(subMatch.nome)) finalName = subMatch.nome;
+    else if (!isWeakRankLabel(rawUser)) finalName = String(rawUser).trim();
+    else finalName = "Participante TKST";
+
+    let finalDojo = "TKST";
+    if (knownStd && knownStd.dojo) finalDojo = cleanRankDojoLabel(knownStd.dojo);
+    else if (dbMatch && dbMatch.dojo && dbMatch.dojo !== "TKST") finalDojo = dbMatch.dojo;
+
+    const finalBelt =
+      (knownStd && knownStd.currentBelt) ||
+      (dbMatch && dbMatch.currentBelt) ||
+      (subMatch && subMatch.belt) ||
+      fallbackBelt ||
+      "Faixa Branca";
+    const finalKyu =
+      knownStd && knownStd.currentKyu !== undefined
+        ? knownStd.currentKyu
+        : dbMatch && dbMatch.currentKyu !== undefined
+          ? dbMatch.currentKyu
+          : subMatch && subMatch.kyu !== undefined
+            ? subMatch.kyu
+            : fallbackKyu !== undefined
+              ? fallbackKyu
+              : 7;
+
+    const aliasIds = [];
+    if (idStr) aliasIds.push(idStr);
+    if (knownStd && knownStd.id) aliasIds.push(knownStd.id);
+    if (knownStd && knownStd.dojobookId) aliasIds.push(String(knownStd.dojobookId).trim());
+    if (dbMatch && dbMatch.id) aliasIds.push(dbMatch.id);
+
+    return {
+      knownStd,
+      fullName: finalName,
+      username: (knownStd && knownStd.username) || (isTechnicalRankId(rawUser) ? "" : rawUser || ""),
+      dojo: finalDojo,
+      currentBelt: finalBelt,
+      currentKyu: finalKyu,
+      aliasIds
+    };
+  };
+
   students.forEach((s) => {
     if (deletedStudentSet.has(s.id) || !isKyuCandidate(s.currentBelt, s.currentKyu, s.role, s.username)) return;
+    const nNorm = normalizeName(s.name);
+    const dbMatch =
+      (s.dojobookId && dbByKey.get(String(s.dojobookId).trim().toLowerCase())) ||
+      (nNorm && dbByNormName.get(nNorm)) ||
+      null;
+    const aliases = [];
+    if (s.dojobookId) aliases.push(String(s.dojobookId).trim());
+    if (dbMatch && dbMatch.id) aliases.push(dbMatch.id);
     registerStudentCandidate(s.id, {
       id: s.id,
       fullName: (s.name || "Aluno").trim(),
       username: s.username || "",
-      dojo: (s.dojo || "TKST").replace(/^TKST\s+/i, ""),
+      dojo: cleanRankDojoLabel(s.dojo || (dbMatch && dbMatch.dojo) || "TKST"),
       currentBelt: s.currentBelt || "Faixa Branca",
-      currentKyu: s.currentKyu !== undefined ? s.currentKyu : 7
+      currentKyu: s.currentKyu !== undefined ? s.currentKyu : 7,
+      aliasIds: aliases
     });
   });
 
   submissions.forEach((sub) => {
     if (sub.id && deletedQuizSubIdSet.has(sub.id)) return;
     if (sub.studentId && deletedStudentSet.has(sub.studentId)) return;
-    const subUserLow = (sub.studentUsername || "").toLowerCase().trim();
-    const knownStudent = (sub.studentId && allStudentsByKey.get(sub.studentId)) || (subUserLow && allStudentsByKey.get(subUserLow)) || null;
+    const resolved = resolveParticipantProfile(sub.studentId, sub.studentUsername, sub.studentName, sub.studentBelt, sub.studentKyu);
+    const knownStudent = resolved.knownStd;
     if (knownStudent && !isKyuCandidate(knownStudent.currentBelt, knownStudent.currentKyu, knownStudent.role, knownStudent.username)) return;
-    if (!knownStudent && !isKyuCandidate(sub.studentBelt, sub.studentKyu, "", sub.studentUsername)) return;
-    if (resolveStudentMapKey(sub.studentId, sub.studentUsername, sub.studentName)) return;
+    if (!knownStudent && !isKyuCandidate(resolved.currentBelt, resolved.currentKyu, "", resolved.username)) return;
+    const existingKey = resolveStudentMapKey(sub.studentId, sub.studentUsername, resolved.fullName);
+    if (existingKey) {
+      registerStudentCandidate(existingKey, {
+        ...studentMap.get(existingKey),
+        fullName: resolved.fullName,
+        dojo: resolved.dojo,
+        aliasIds: resolved.aliasIds
+      });
+      return;
+    }
 
-    const key = sub.studentId || sub.studentUsername || sub.studentName;
+    const key = sub.studentId || sub.studentUsername || resolved.fullName;
     if (key) {
       registerStudentCandidate(key, {
         id: sub.studentId || key,
-        fullName: (sub.studentName || sub.studentUsername || "Aluno").trim(),
-        username: sub.studentUsername || "",
-        dojo: "TKST",
-        currentBelt: (knownStudent && knownStudent.currentBelt) || sub.studentBelt || "Faixa Branca",
-        currentKyu: (knownStudent && knownStudent.currentKyu !== undefined) ? knownStudent.currentKyu : (sub.studentKyu !== undefined ? sub.studentKyu : 7)
+        fullName: resolved.fullName,
+        username: resolved.username,
+        dojo: resolved.dojo,
+        currentBelt: resolved.currentBelt,
+        currentKyu: resolved.currentKyu,
+        aliasIds: resolved.aliasIds
       });
     }
   });
@@ -250,21 +452,30 @@ function computeKyuRanking({
     if (deletedStudentSet.has(uid)) return;
     const prog = allProgress[uid];
     if (!prog || !Array.isArray(prog.quizScores) || prog.quizScores.length === 0) return;
-    if (resolveStudentMapKey(uid, uid, "")) return;
-    const matchingStudent = students.find((s) => s.id === uid || (s.username || "").toLowerCase().trim() === uid.toLowerCase().trim());
-    if (matchingStudent && !isKyuCandidate(matchingStudent.currentBelt, matchingStudent.currentKyu, matchingStudent.role, matchingStudent.username)) return;
     const sampleScore = prog.quizScores[prog.quizScores.length - 1] || {};
-    const belt = (matchingStudent && matchingStudent.currentBelt) || sampleScore.beltLevel || "Faixa Branca";
-    const kyu = (matchingStudent && matchingStudent.currentKyu !== undefined) ? matchingStudent.currentKyu : sampleScore.beltKyu;
-    if (!isKyuCandidate(belt, kyu, matchingStudent ? matchingStudent.role : "", matchingStudent ? matchingStudent.username : uid)) return;
+    const resolved = resolveParticipantProfile(uid, uid, "", sampleScore.beltLevel || "Faixa Branca", sampleScore.beltKyu);
+    const matchingStudent = resolved.knownStd;
+    if (matchingStudent && !isKyuCandidate(matchingStudent.currentBelt, matchingStudent.currentKyu, matchingStudent.role, matchingStudent.username)) return;
+    if (!matchingStudent && !isKyuCandidate(resolved.currentBelt, resolved.currentKyu, "", uid)) return;
+    const existingKey = resolveStudentMapKey(uid, resolved.username, resolved.fullName);
+    if (existingKey) {
+      registerStudentCandidate(existingKey, {
+        ...studentMap.get(existingKey),
+        fullName: resolved.fullName,
+        dojo: resolved.dojo,
+        aliasIds: resolved.aliasIds
+      });
+      return;
+    }
 
     registerStudentCandidate(uid, {
       id: (matchingStudent && matchingStudent.id) || uid,
-      fullName: (matchingStudent && matchingStudent.name) || uid,
-      username: (matchingStudent && matchingStudent.username) || uid,
-      dojo: matchingStudent && matchingStudent.dojo ? matchingStudent.dojo.replace(/^TKST\s+/i, "") : "TKST",
-      currentBelt: belt,
-      currentKyu: kyu !== undefined ? kyu : 7
+      fullName: resolved.fullName,
+      username: resolved.username,
+      dojo: resolved.dojo,
+      currentBelt: resolved.currentBelt,
+      currentKyu: resolved.currentKyu,
+      aliasIds: resolved.aliasIds
     });
   });
 
@@ -309,6 +520,15 @@ function computeKyuRanking({
         if (!s.id || !deletedQuizSubIdSet.has(s.id)) matchedSubsSet.add(s);
       });
     }
+    if (Array.isArray(student.aliasIds)) {
+      student.aliasIds.forEach((aId) => {
+        if (aId && subsByIdMap.has(aId)) {
+          subsByIdMap.get(aId).forEach((s) => {
+            if (!s.id || !deletedQuizSubIdSet.has(s.id)) matchedSubsSet.add(s);
+          });
+        }
+      });
+    }
     if (student.username) {
       if (subsByIdMap.has(student.username)) {
         subsByIdMap.get(student.username).forEach((s) => { if (canAttach(s)) matchedSubsSet.add(s); });
@@ -322,13 +542,19 @@ function computeKyuRanking({
     }
 
     const rawStudentObj = (student.id && studentsMapFast.get(student.id)) || (normStdUser && studentsMapFast.get(normStdUser));
-    const scoreOwnerKeys = [student.id, student.username, normStdUser].filter(Boolean);
+    const scoreOwnerKeys = [
+      student.id,
+      ...(Array.isArray(student.aliasIds) ? student.aliasIds : []),
+      student.username,
+      normStdUser
+    ].filter(Boolean);
     const directScores = [];
     const seenArrays = new Set();
 
     [
       rawStudentObj && rawStudentObj.quizScores,
       allProgress[student.id] && allProgress[student.id].quizScores,
+      ...(Array.isArray(student.aliasIds) ? student.aliasIds.map((aId) => allProgress[aId] && allProgress[aId].quizScores) : []),
       student.username && allProgress[student.username] && allProgress[student.username].quizScores,
       normStdUser && allProgress[normStdUser] && allProgress[normStdUser].quizScores
     ].forEach((arr) => {
@@ -428,7 +654,7 @@ function buildJsonResponse(payload, status = 200, extraHeaders = {}) {
   });
 }
 
-async function handleRankingApi(request, ctx) {
+async function handleRankingApi(request, env, ctx) {
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -445,8 +671,8 @@ async function handleRankingApi(request, ctx) {
   let backupCacheKey = null;
   try {
     cache = caches.default;
-    freshCacheKey = new Request(`${url.origin}/__ranking_fresh_v2`, { method: "GET" });
-    backupCacheKey = new Request(`${url.origin}/__ranking_backup_v2`, { method: "GET" });
+    freshCacheKey = new Request(`${url.origin}/__ranking_fresh_v3`, { method: "GET" });
+    backupCacheKey = new Request(`${url.origin}/__ranking_backup_v3`, { method: "GET" });
     const cachedFresh = await cache.match(freshCacheKey);
     if (cachedFresh) {
       return new Response(cachedFresh.body, {
@@ -473,11 +699,12 @@ async function handleRankingApi(request, ctx) {
       fetchSyncNode("deletedQuizSubIds.json")
     ]);
 
-    const [resetRes, pausedRes, pausedAtRes, rolesRes] = await Promise.all([
+    const [resetRes, pausedRes, pausedAtRes, rolesRes, dojobookRows] = await Promise.all([
       fetchSyncNode("kyu_ranking_reset_at.json"),
       fetchSyncNode("kyu_ranking_paused.json"),
       fetchSyncNode("kyu_ranking_paused_at.json"),
-      fetchSyncNode("student_roles.json")
+      fetchSyncNode("student_roles.json"),
+      fetchDojobookRankingDirectory(env)
     ]);
 
     if (!studentsRes.ok && !submissionsRes.ok) {
@@ -493,7 +720,8 @@ async function handleRankingApi(request, ctx) {
       rankingResetAtRaw: resetRes.data,
       rankingPausedRaw: pausedRes.data,
       rankingPausedAtRaw: pausedAtRes.data,
-      studentRolesRaw: rolesRes.data
+      studentRolesRaw: rolesRes.data,
+      dojobookDirectoryRaw: dojobookRows
     });
 
     if (cache && freshCacheKey && backupCacheKey && ctx?.waitUntil) {
@@ -937,7 +1165,7 @@ export default {
       });
     }
     if (url.pathname === "/api/ranking") {
-      return handleRankingApi(request, ctx);
+      return handleRankingApi(request, env, ctx);
     }
     if (url.pathname === "/api/dojobook-alunos") {
       return handleDojobookStudentsApi(request, env);

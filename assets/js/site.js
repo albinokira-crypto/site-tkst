@@ -350,6 +350,12 @@ function setupHomeRanking() {
     }
   });
 
+  window.addEventListener("focus", () => {
+    if (state.activeTab === "inicio" && Date.now() - state.lastRankingFetchAt > 5000) {
+      loadHomeRanking();
+    }
+  });
+
   window.addEventListener("pageshow", () => {
     if (state.activeTab === "inicio" && Date.now() - state.lastRankingFetchAt > 3000) {
       loadHomeRanking();
@@ -363,7 +369,7 @@ function setupHomeRanking() {
   }, 60000);
 }
 
-const RANKING_CACHE_KEY = "tkst_home_ranking_cache_v2";
+const RANKING_CACHE_KEY = "tkst_home_ranking_cache_v3";
 const RANKING_FALLBACK_ENDPOINT = "https://site-tkst.albino-kira.workers.dev/api/ranking";
 
 async function fetchRankingPayload() {
