@@ -1150,6 +1150,81 @@ async function handleExamConfirmedApi(request, env, ctx) {
   }
 }
 
+const VALID_VISIT_TABS = new Set([
+  "inicio",
+  "eventos",
+  "fotos",
+  "videos",
+  "patrocinador",
+  "contato"
+]);
+
+const BOT_UA_PATTERN = /bot|crawl|spider|slurp|google|bingpreview|duckduckbot|facebookexternalhit|whatsapp|telegrambot|twitterbot|linkedinbot|headlesschrome|lighthouse|pingdom|uptimerobot/i;
+
+async function handleVisitTrackApi(request) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type"
+      }
+    });
+  }
+
+  if (request.method !== "POST") {
+    return buildJsonResponse({ ok: false, error: "Método não permitido." }, 405);
+  }
+
+  const ua = String(request.headers.get("User-Agent") || "");
+  if (!ua || BOT_UA_PATTERN.test(ua)) {
+    return buildJsonResponse({ ok: true, ignored: "bot" }, 200);
+  }
+
+  let body = null;
+  try {
+    body = await request.json();
+  } catch {
+    return buildJsonResponse({ ok: false, error: "Corpo inválido." }, 400);
+  }
+
+  const aba = String(body?.aba || "inicio").trim().toLowerCase();
+  if (!VALID_VISIT_TABS.has(aba)) {
+    return buildJsonResponse({ ok: false, error: "Aba inválida." }, 400);
+  }
+
+  const novaSessao = Boolean(body?.novaSessao === true);
+
+  try {
+    const rpcRes = await fetch(`${SITE_SUPABASE_URL}/rest/v1/rpc/tkst_registrar_visita`, {
+      method: "POST",
+      signal: withTimeoutSignal(5000),
+      headers: {
+        apikey: SITE_SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SITE_SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        p_aba: aba,
+        p_nova_sessao: novaSessao
+      })
+    });
+
+    if (!rpcRes.ok) {
+      const errText = await rpcRes.text().catch(() => "");
+      if (rpcRes.status === 404 || errText.includes("PGRST202") || errText.includes("does not exist")) {
+        return buildJsonResponse({ ok: true, pendingSetup: true }, 200);
+      }
+      return buildJsonResponse({ ok: false, error: "Falha ao registrar visita." }, 502);
+    }
+
+    return buildJsonResponse({ ok: true }, 200);
+  } catch {
+    return buildJsonResponse({ ok: false, error: "Erro de conexão ao registrar visita." }, 502);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -1166,6 +1241,9 @@ export default {
     }
     if (url.pathname === "/api/ranking") {
       return handleRankingApi(request, env, ctx);
+    }
+    if (url.pathname === "/api/visita") {
+      return handleVisitTrackApi(request);
     }
     if (url.pathname === "/api/dojobook-alunos") {
       return handleDojobookStudentsApi(request, env);

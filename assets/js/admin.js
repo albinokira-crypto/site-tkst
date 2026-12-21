@@ -217,6 +217,16 @@ const dom = {
   accessCount: document.getElementById("accessCount"),
   adminAccessList: document.getElementById("adminAccessList"),
 
+  refreshVisitsBtn: document.getElementById("refreshVisitsBtn"),
+  visitsSetupAlert: document.getElementById("visitsSetupAlert"),
+  visitsDashboard: document.getElementById("visitsDashboard"),
+  visitsTotalVal: document.getElementById("visitsTotalVal"),
+  visitsTodayVal: document.getElementById("visitsTodayVal"),
+  visits7dVal: document.getElementById("visits7dVal"),
+  visits30dVal: document.getElementById("visits30dVal"),
+  visitsByTabList: document.getElementById("visitsByTabList"),
+  visitsDailyList: document.getElementById("visitsDailyList"),
+
   confirmModal: document.getElementById("confirmModal"),
   confirmMessage: document.getElementById("confirmMessage"),
   confirmCancelBtn: document.getElementById("confirmCancelBtn"),
@@ -332,7 +342,7 @@ async function applySessionState(session) {
   await Promise.all([loadAdminEvents(), loadAdminPhotos(), loadAdminVideos()]);
 
   if (isMaster) {
-    await Promise.all([loadCmsTab(), loadAccessTeam()]);
+    await Promise.all([loadCmsTab(), loadAccessTeam(), loadVisitStats()]);
   }
 }
 
@@ -395,6 +405,9 @@ function activateTab(target) {
       (target === "personalizar" || target === "patrocinador") &&
       state.role === "master"
     );
+  }
+  if (target === "acessos" && state.role === "master") {
+    loadVisitStats();
   }
 }
 
@@ -3529,6 +3542,10 @@ function bindCmsSingleImageUpload(fileInput, urlInput, previewImg) {
 // ============================================================================
 
 function setupAccessHandlers() {
+  if (dom.refreshVisitsBtn) {
+    dom.refreshVisitsBtn.addEventListener("click", () => loadVisitStats(true));
+  }
+
   dom.accessForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const supabase = getSupabaseClient();
@@ -3553,6 +3570,167 @@ function setupAccessHandlers() {
     dom.accessForm.reset();
     loadAccessTeam();
   });
+}
+
+const VISIT_TAB_LABELS = {
+  inicio: "Início",
+  eventos: "Eventos",
+  fotos: "Fotos",
+  videos: "Vídeos",
+  patrocinador: "Área do Patrocinador",
+  contato: "Dojo & Contato"
+};
+
+function getBrazilDateKey(offsetDays = 0) {
+  const now = new Date();
+  const base = new Date(now.getTime() + offsetDays * 86400000);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(base);
+  const pick = (type) => parts.find((p) => p.type === type)?.value || "00";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}
+
+function formatDateBrShort(isoDate) {
+  const [y, m, d] = String(isoDate || "").split("-");
+  if (!y || !m || !d) return String(isoDate || "");
+  return `${d}/${m}`;
+}
+
+async function loadVisitStats(showFeedback = false) {
+  if (!dom.visitsDashboard) return;
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  if (dom.refreshVisitsBtn) {
+    dom.refreshVisitsBtn.disabled = true;
+    dom.refreshVisitsBtn.textContent = "Atualizando...";
+  }
+
+  const { data, error } = await supabase
+    .from("site_visitas_diarias")
+    .select("data, aba, visitas, acessos_unicos")
+    .order("data", { ascending: false })
+    .limit(1000);
+
+  if (dom.refreshVisitsBtn) {
+    dom.refreshVisitsBtn.disabled = false;
+    dom.refreshVisitsBtn.textContent = "Atualizar";
+  }
+
+  if (error) {
+    const missingTable =
+      error.code === "42P01" ||
+      error.code === "PGRST205" ||
+      /does not exist|schema cache/i.test(String(error.message || ""));
+    if (missingTable) {
+      if (dom.visitsSetupAlert) dom.visitsSetupAlert.hidden = false;
+      dom.visitsDashboard.hidden = true;
+      return;
+    }
+    if (showFeedback) {
+      showToast(`Erro ao carregar visitas: ${error.message}`, "error");
+    }
+    return;
+  }
+
+  if (dom.visitsSetupAlert) dom.visitsSetupAlert.hidden = true;
+  dom.visitsDashboard.hidden = false;
+
+  const rows = Array.isArray(data) ? data : [];
+  const todayKey = getBrazilDateKey(0);
+  const cutoff7 = getBrazilDateKey(-6);
+  const cutoff14 = getBrazilDateKey(-13);
+  const cutoff30 = getBrazilDateKey(-29);
+
+  let total = 0;
+  let today = 0;
+  let last7 = 0;
+  let last30 = 0;
+  const byTab = {};
+  const byDay = {};
+
+  Object.keys(VISIT_TAB_LABELS).forEach((k) => {
+    byTab[k] = 0;
+  });
+
+  rows.forEach((row) => {
+    const d = String(row.data || "");
+    const aba = String(row.aba || "");
+    const visits = Math.max(0, Number(row.visitas) || 0);
+    const uniques = Math.max(0, Number(row.acessos_unicos) || 0);
+
+    total += uniques;
+    if (d === todayKey) today += uniques;
+    if (d >= cutoff7) last7 += uniques;
+    if (d >= cutoff30) last30 += uniques;
+
+    if (aba in byTab) byTab[aba] += visits;
+    if (d >= cutoff14) {
+      byDay[d] = (byDay[d] || 0) + uniques;
+    }
+  });
+
+  const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
+  if (dom.visitsTotalVal) dom.visitsTotalVal.textContent = fmt(total);
+  if (dom.visitsTodayVal) dom.visitsTodayVal.textContent = fmt(today);
+  if (dom.visits7dVal) dom.visits7dVal.textContent = fmt(last7);
+  if (dom.visits30dVal) dom.visits30dVal.textContent = fmt(last30);
+
+  if (dom.visitsByTabList) {
+    const tabEntries = Object.entries(byTab).sort((a, b) => b[1] - a[1]);
+    const maxTab = Math.max(1, ...tabEntries.map(([, count]) => count));
+    dom.visitsByTabList.innerHTML = tabEntries
+      .map(([aba, count]) => {
+        const pct = count > 0 ? Math.max(4, Math.round((count / maxTab) * 100)) : 0;
+        const label = VISIT_TAB_LABELS[aba] || aba;
+        return `
+          <div class="visits-bar-row">
+            <div class="visits-bar-meta">
+              <span>${escapeHtml(label)}</span>
+              <strong>${fmt(count)}</strong>
+            </div>
+            <div class="visits-bar-track">
+              <div class="visits-bar-fill" style="width: ${pct}%"></div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  if (dom.visitsDailyList) {
+    const dayEntries = Object.entries(byDay).sort((a, b) => b[0].localeCompare(a[0]));
+    if (!dayEntries.length) {
+      dom.visitsDailyList.innerHTML = '<div class="admin-empty">Nenhuma visita registrada ainda nos últimos 14 dias.</div>';
+    } else {
+      const maxDay = Math.max(1, ...dayEntries.map(([, count]) => count));
+      dom.visitsDailyList.innerHTML = dayEntries
+        .map(([isoDate, count]) => {
+          const pct = count > 0 ? Math.max(4, Math.round((count / maxDay) * 100)) : 0;
+          const label = isoDate === todayKey ? `Hoje (${formatDateBrShort(isoDate)})` : formatDateBrShort(isoDate);
+          return `
+            <div class="visits-bar-row">
+              <div class="visits-bar-meta">
+                <span>${escapeHtml(label)}</span>
+                <strong>${fmt(count)}</strong>
+              </div>
+              <div class="visits-bar-track">
+                <div class="visits-bar-fill" style="width: ${pct}%"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+  }
+
+  if (showFeedback) {
+    showToast("Estatísticas de visitas atualizadas.", "success");
+  }
 }
 
 async function loadAccessTeam() {

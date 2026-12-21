@@ -236,6 +236,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   const initialHash = window.location.hash.replace("#", "").toLowerCase();
   if (VALID_TABS.has(initialHash) && initialHash !== "inicio") {
     switchTabView(initialHash, { updateHash: false });
+  } else {
+    trackSiteVisit("inicio");
   }
 
   if (!isSupabaseConfigured()) {
@@ -1166,6 +1168,7 @@ function switchTabView(tabName, options = { updateHash: true }) {
   state.activeTab = tabName;
   document.body.classList.toggle("is-subview", tabName !== "inicio");
   applyTabBackground(tabName);
+  trackSiteVisit(tabName);
 
   Object.entries(dom.views).forEach(([key, section]) => {
     section.hidden = key !== tabName;
@@ -1203,6 +1206,56 @@ function switchTabView(tabName, options = { updateHash: true }) {
 // ============================================================================
 // Eventos
 // ============================================================================
+
+const VISIT_SESSION_KEY = "tkst_visit_session_counted_v1";
+const VISIT_TABS_KEY = "tkst_visit_tabs_seen_v1";
+
+function trackSiteVisit(tabName) {
+  if (!VALID_TABS.has(tabName)) return;
+  const host = window.location.hostname;
+  if (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    window.location.protocol === "file:" ||
+    navigator.webdriver === true
+  ) {
+    return;
+  }
+
+  let isNewSession = false;
+  let seenTabs = [];
+  try {
+    isNewSession = !sessionStorage.getItem(VISIT_SESSION_KEY);
+    const rawTabs = sessionStorage.getItem(VISIT_TABS_KEY);
+    if (rawTabs) {
+      const parsed = JSON.parse(rawTabs);
+      if (Array.isArray(parsed)) seenTabs = parsed;
+    }
+    if (!isNewSession && seenTabs.includes(tabName)) {
+      return;
+    }
+    if (isNewSession) {
+      sessionStorage.setItem(VISIT_SESSION_KEY, "1");
+    }
+    if (!seenTabs.includes(tabName)) {
+      seenTabs.push(tabName);
+      sessionStorage.setItem(VISIT_TABS_KEY, JSON.stringify(seenTabs));
+    }
+  } catch {
+    return;
+  }
+
+  try {
+    fetch("/api/visita", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ aba: tabName, novaSessao: isNewSession }),
+      keepalive: true
+    }).catch(() => {});
+  } catch {
+    // Falha silenciosa para nao impactar a experiencia do visitante
+  }
+}
 
 async function loadEvents() {
   dom.eventsList.innerHTML = Array.from({ length: 3 })

@@ -18,6 +18,7 @@
 /server-local.py
 /abrir-site.bat
 /setup_supabase.sql
+/setup_visitas_supabase.sql
 /config.example.js
 /README.md
 /DESIGN.md
