@@ -232,6 +232,12 @@ const dom = {
   confirmCancelBtn: document.getElementById("confirmCancelBtn"),
   confirmOkBtn: document.getElementById("confirmOkBtn"),
   confirmBackdrop: document.getElementById("confirmBackdrop"),
+  installAdminBtns: document.querySelectorAll("[data-install-admin-btn]"),
+  installGuideModal: document.getElementById("installGuideModal"),
+  installGuideBackdrop: document.getElementById("installGuideBackdrop"),
+  installGuideCloseBtn: document.getElementById("installGuideCloseBtn"),
+  installGuideSteps: document.getElementById("installGuideSteps"),
+  installGuideSubtitle: document.getElementById("installGuideSubtitle"),
   toastContainer: document.getElementById("toastContainer")
 };
 
@@ -240,6 +246,7 @@ const dom = {
 // ============================================================================
 
 document.addEventListener("DOMContentLoaded", async () => {
+  setupAdminPwaInstall();
   setupTabs();
   setupConfirmModal();
   setupEventHandlers();
@@ -4033,4 +4040,119 @@ function showToast(message, type = "success") {
   toast.textContent = message;
   dom.toastContainer.appendChild(toast);
   window.setTimeout(() => toast.remove(), 4200);
+}
+
+// ============================================================================
+// Instalacao como Atalho / App (PWA exclusivo da Area do Mestre)
+// ============================================================================
+
+function setupAdminPwaInstall() {
+  const btns = Array.from(dom.installAdminBtns || []);
+  if (!btns.length) return;
+
+  const isStandalone = () =>
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+
+  const setButtonsVisible = (visible) => {
+    btns.forEach((btn) => {
+      btn.hidden = !visible;
+    });
+  };
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./admin-sw.js", { scope: "/admin" }).catch(() => {});
+  }
+
+  if (isStandalone()) {
+    setButtonsVisible(false);
+    return;
+  }
+
+  // Exibe o botao em todos os dispositivos fora do modo standalone (inclusive iOS)
+  setButtonsVisible(true);
+
+  let deferredPrompt = null;
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredPrompt = event;
+    if (!isStandalone()) setButtonsVisible(true);
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredPrompt = null;
+    setButtonsVisible(false);
+    closeInstallGuide();
+    showToast("Atalho TKST Admin instalado com sucesso!", "success");
+  });
+
+  const closeInstallGuide = () => {
+    if (dom.installGuideModal) dom.installGuideModal.hidden = true;
+  };
+
+  const openInstallGuide = () => {
+    if (!dom.installGuideModal || !dom.installGuideSteps) return;
+    const ua = navigator.userAgent || "";
+    const isIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isAndroid = /Android/i.test(ua);
+
+    let subtitle = "Siga os passos abaixo para fixar o atalho da Área do Mestre neste aparelho:";
+    let steps = [];
+
+    if (isIos) {
+      subtitle = "No iPhone ou iPad (Safari), adicione o ícone direto na Tela de Início:";
+      steps = [
+        "Toque no botão <strong>Compartilhar</strong> (quadrado com seta para cima) na barra do Safari.",
+        "Role a lista e toque em <strong>Adicionar à Tela de Início</strong>.",
+        "Confirme o nome <strong>TKST Admin</strong> e toque em <strong>Adicionar</strong>."
+      ];
+    } else if (isAndroid) {
+      subtitle = "No celular Android (Chrome ou Edge), crie o atalho na Tela de Início:";
+      steps = [
+        "Toque no menu de <strong>três pontos (⋮)</strong> no canto superior direito do navegador.",
+        "Toque em <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.",
+        "Confirme em <strong>Instalar</strong> para criar o ícone <strong>TKST Admin</strong>."
+      ];
+    } else {
+      subtitle = "No computador (Chrome ou Edge), instale o ícone direto na Área de Trabalho:";
+      steps = [
+        "Clique no ícone de <strong>instalar</strong> na barra de endereço ou no menu de <strong>três pontos (⋮)</strong>.",
+        "Escolha <strong>Instalar TKST Admin</strong> (ou <strong>Salvar e compartilhar → Criar atalho</strong>).",
+        "O ícone abrirá o painel direto em janela própria."
+      ];
+    }
+
+    if (dom.installGuideSubtitle) dom.installGuideSubtitle.textContent = subtitle;
+    dom.installGuideSteps.innerHTML = steps.map((s) => `<li>${s}</li>`).join("");
+    dom.installGuideModal.hidden = false;
+    dom.installGuideCloseBtn?.focus();
+  };
+
+  if (dom.installGuideCloseBtn) dom.installGuideCloseBtn.addEventListener("click", closeInstallGuide);
+  if (dom.installGuideBackdrop) dom.installGuideBackdrop.addEventListener("click", closeInstallGuide);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && dom.installGuideModal && !dom.installGuideModal.hidden) {
+      closeInstallGuide();
+    }
+  });
+
+  btns.forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (deferredPrompt) {
+        try {
+          deferredPrompt.prompt();
+          const choice = await deferredPrompt.userChoice;
+          deferredPrompt = null;
+          if (choice?.outcome === "accepted") {
+            setButtonsVisible(false);
+          }
+          return;
+        } catch {
+          deferredPrompt = null;
+        }
+      }
+      openInstallGuide();
+    });
+  });
 }

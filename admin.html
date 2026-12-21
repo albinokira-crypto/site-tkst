@@ -7,10 +7,16 @@
   <meta name="description" content="Painel administrativo protegido para gerenciamento do site oficial TKST.">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#07080C">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TKST Admin">
 
-  <link rel="icon" type="image/png" href="./assets/images/favicon.png">
+  <link rel="manifest" href="./admin-manifest.json?v=20261221a">
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/images/admin-icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/images/admin-icon-192.png">
   <link rel="stylesheet" href="./assets/css/tokens.css?v=20261218e">
-  <link rel="stylesheet" href="./assets/css/admin.css?v=20261221a">
+  <link rel="stylesheet" href="./assets/css/admin.css?v=20261221b">
 </head>
 <body>
   <a class="skip-link" href="#main">Pular para o conteúdo</a>
@@ -66,6 +72,9 @@
       </form>
 
       <div class="auth-footer">
+        <button type="button" id="installAdminLoginBtn" class="btn btn-secondary btn-sm btn-full install-login-btn" data-install-admin-btn hidden>
+          Instalar Atalho no PC / Celular
+        </button>
         <a href="./" class="back-site-link">Voltar para o site público</a>
       </div>
     </section>
@@ -86,6 +95,9 @@
         <div class="admin-header-actions">
           <button type="submit" form="cmsForm" id="cmsTopSaveBtn" class="btn btn-primary btn-sm" data-cms-submit hidden>
             Salvar Alterações
+          </button>
+          <button type="button" id="installAdminHeaderBtn" class="btn btn-secondary btn-sm" data-install-admin-btn hidden>
+            Instalar Atalho
           </button>
           <a href="./" class="btn btn-secondary btn-sm">Ver Site</a>
           <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm">Sair</button>
@@ -886,8 +898,21 @@
     </div>
   </div>
 
+  <!-- Modal de instrucoes para instalar atalho (iPhone / fallback manual) -->
+  <div id="installGuideModal" class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="installGuideTitle" hidden>
+    <div class="confirm-backdrop" id="installGuideBackdrop"></div>
+    <div class="confirm-card install-guide-card">
+      <h3 id="installGuideTitle">Instalar Atalho TKST Admin</h3>
+      <p id="installGuideSubtitle">Adicione a Área do Mestre à tela inicial do celular ou à área de trabalho do computador para abrir direto em 1 clique.</p>
+      <ol id="installGuideSteps" class="install-guide-steps"></ol>
+      <div class="confirm-actions">
+        <button type="button" id="installGuideCloseBtn" class="btn btn-primary btn-sm">Entendi</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/admin.js?v=20261221a"></script>
+  <script type="module" src="./assets/js/admin.js?v=20261221b"></script>
 </body>
 </html>

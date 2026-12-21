@@ -12,6 +12,12 @@
 /admin
   Cache-Control: no-cache, no-store, must-revalidate
 
+/admin-manifest.json
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/admin-sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
 /config.js
   Cache-Control: no-cache, no-store, must-revalidate
 
