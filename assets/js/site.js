@@ -7,7 +7,7 @@
  * - Oculta botao administrativo de visitantes comuns; reconhece sessao admin ativa
  */
 
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261218e";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261230a";
 import {
   getDefaultSiteContent,
   loadSiteContent,
@@ -16,7 +16,7 @@ import {
   normalizeSponsorStudents,
   resolveEditableImageUrl,
   sortEventsByConfig
-} from "./site-content.js?v=20261219b";
+} from "./site-content.js?v=20261230a";
 import { initBackground3D } from "./bg-3d.js?v=20261218e";
 import {
   buildWhatsAppLink,
@@ -1269,7 +1269,7 @@ async function loadEvents() {
     .order("data_evento", { ascending: true });
 
   if (error) {
-    renderEmptyState(dom.eventsList, "Não foi possível carregar os eventos", "Verifique a conexão com o Supabase.");
+    renderEmptyState(dom.eventsList, "Não foi possível carregar os eventos", "Tente recarregar a página em instantes.");
     return;
   }
 
@@ -1652,7 +1652,7 @@ async function loadPhotos({ reset }) {
   dom.photosLoadMoreBtn.textContent = "Carregar mais fotos";
 
   if (error) {
-    if (reset) renderEmptyState(dom.photosGrid, "Erro ao carregar fotos", "Confira a configuração do Supabase.");
+    if (reset) renderEmptyState(dom.photosGrid, "Erro ao carregar fotos", "Tente recarregar a página em instantes.");
     return;
   }
 
@@ -1736,7 +1736,7 @@ async function loadVideos({ reset }) {
   dom.videosLoadMoreBtn.textContent = "Carregar mais vídeos";
 
   if (error) {
-    if (reset) renderEmptyState(dom.videosGrid, "Erro ao carregar vídeos", "Confira a configuração do Supabase.");
+    if (reset) renderEmptyState(dom.videosGrid, "Erro ao carregar vídeos", "Tente recarregar a página em instantes.");
     return;
   }
 

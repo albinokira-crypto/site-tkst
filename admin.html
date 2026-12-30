@@ -856,6 +856,11 @@
               </div>
 
               <div class="field-group">
+                <label for="accessPassword">Senha Inicial (mínimo 6 caracteres)</label>
+                <input id="accessPassword" type="password" minlength="6" autocomplete="new-password" placeholder="Defina a senha de acesso direto">
+              </div>
+
+              <div class="field-group">
                 <label for="accessLevel">Nível de Permissão</label>
                 <select id="accessLevel">
                   <option value="auxiliar">Auxiliar (Eventos, Fotos e Vídeos)</option>
@@ -864,7 +869,7 @@
               </div>
 
               <div class="alert alert-info">
-                Para o novo colaborador conseguir entrar em <code>/admin</code>, autorize o e-mail aqui e também crie a senha dele em <strong>Authentication &gt; Users</strong> no painel do Supabase.
+                Os acessos e senhas ficam salvos direto no <strong>Cloudflare D1</strong> (gratuito e sem pausa automática). Você também pode redefinir a senha de qualquer membro pela lista ao lado.
               </div>
 
               <button type="submit" id="accessSubmitBtn" class="btn btn-primary btn-full">
@@ -913,6 +918,6 @@
 
   <div id="toastContainer" class="toast-stack" aria-live="polite"></div>
 
-  <script type="module" src="./assets/js/admin.js?v=20261221b"></script>
+  <script type="module" src="./assets/js/admin.js?v=20261230a"></script>
 </body>
 </html>

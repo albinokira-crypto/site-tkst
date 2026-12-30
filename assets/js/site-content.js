@@ -4,7 +4,7 @@
  */
 
 import { CONFIG } from "../../config.js?v=20261219b";
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261219b";
+import { getSupabaseClient, isSupabaseConfigured } from "./supabase-client.js?v=20261230a";
 import { injectCloudinaryTransform, sanitizeUrl } from "./media-utils.js?v=20261219b";
 
 export function getDefaultSiteContent() {

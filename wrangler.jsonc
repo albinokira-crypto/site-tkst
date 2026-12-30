@@ -10,5 +10,12 @@
     "directory": ".",
     "binding": "ASSETS",
     "html_handling": "drop-trailing-slash"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "site-tkst-db",
+      "database_id": "d1d177ed-8608-4f77-8f78-2ad0fa5924ed"
+    }
+  ]
 }

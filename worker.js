@@ -776,53 +776,13 @@ function formatStudentGraduacao(graduacaoAtual, kyuDanAtual) {
   return k ? `${base} (${k})` : base;
 }
 
-async function verifyMasterAdminToken(request) {
-  const authHeader = request.headers.get("Authorization") || "";
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  const token = match ? match[1].trim() : "";
-  if (!token) {
-    return { ok: false, status: 401, error: "Token de acesso administrativo ausente." };
+async function verifyMasterAdminToken(request, env) {
+  const session = await verifyAdminSession(request, env);
+  if (!session.ok) return session;
+  if (session.user.nivel !== "master") {
+    return { ok: false, status: 403, error: "Acesso restrito ao Mestre Principal." };
   }
-
-  try {
-    const userRes = await fetch(`${SITE_SUPABASE_URL}/auth/v1/user`, {
-      signal: withTimeoutSignal(8000),
-      headers: {
-        apikey: SITE_SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${token}`
-      }
-    });
-    if (!userRes.ok) {
-      return { ok: false, status: 401, error: "Sessão administrativa inválida ou expirada." };
-    }
-    const userData = await userRes.json().catch(() => null);
-    const email = String(userData?.email || "").trim().toLowerCase();
-    if (!email) {
-      return { ok: false, status: 401, error: "Usuário administrativo sem e-mail válido." };
-    }
-
-    const adminRes = await fetch(
-      `${SITE_SUPABASE_URL}/rest/v1/administradores?email=eq.${encodeURIComponent(email)}&select=nivel,ativo&limit=1`,
-      {
-        signal: withTimeoutSignal(8000),
-        headers: {
-          apikey: SITE_SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${token}`
-        }
-      }
-    );
-    if (!adminRes.ok) {
-      return { ok: false, status: 403, error: "Não foi possível confirmar permissão de Mestre." };
-    }
-    const rows = await adminRes.json().catch(() => []);
-    const adminRow = Array.isArray(rows) ? rows[0] : null;
-    if (!adminRow || adminRow.ativo !== true || adminRow.nivel !== "master") {
-      return { ok: false, status: 403, error: "Acesso restrito ao Mestre Principal." };
-    }
-    return { ok: true, email };
-  } catch {
-    return { ok: false, status: 502, error: "Falha ao validar sessão administrativa." };
-  }
+  return { ok: true, email: session.user.email, user: session.user };
 }
 
 async function handleDojobookStudentsApi(request, env) {
@@ -841,7 +801,7 @@ async function handleDojobookStudentsApi(request, env) {
     return buildJsonResponse({ ok: false, error: "Método não permitido." }, 405);
   }
 
-  const auth = await verifyMasterAdminToken(request);
+  const auth = await verifyMasterAdminToken(request, env);
   if (!auth.ok) {
     return buildJsonResponse({ ok: false, error: auth.error }, auth.status);
   }
@@ -1150,6 +1110,807 @@ async function handleExamConfirmedApi(request, env, ctx) {
   }
 }
 
+const D1_SESSION_DAYS = 30;
+const D1_PBKDF2_ITERATIONS = 100000;
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  for (let i = 0; i < arr.length; i += 1) {
+    binary += String.fromCharCode(arr[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64) {
+  const binary = atob(String(b64 || ""));
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function bytesToBase64Url(bytes) {
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function timingSafeEqualBytes(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(String(text || ""));
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function hashPasswordPbkdf2(password, existingSaltB64 = null) {
+  const salt = existingSaltB64
+    ? base64ToBytes(existingSaltB64)
+    : crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(String(password || "")),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt,
+      iterations: D1_PBKDF2_ITERATIONS,
+      hash: "SHA-256"
+    },
+    keyMaterial,
+    256
+  );
+  return {
+    hash: bytesToBase64(new Uint8Array(derived)),
+    salt: bytesToBase64(salt)
+  };
+}
+
+async function verifyPasswordPbkdf2(password, saltB64, expectedHashB64) {
+  if (!password || !saltB64 || !expectedHashB64) return false;
+  try {
+    const computed = await hashPasswordPbkdf2(password, saltB64);
+    return timingSafeEqualBytes(base64ToBytes(computed.hash), base64ToBytes(expectedHashB64));
+  } catch {
+    return false;
+  }
+}
+
+function getBearerToken(request) {
+  const authHeader = request.headers.get("Authorization") || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
+}
+
+function getBrazilTodayIso() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const pick = (type) => parts.find((p) => p.type === type)?.value || "00";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}
+
+async function createAdminSession(env, adminRow) {
+  const rawToken = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const tokenHash = await sha256Hex(rawToken);
+  const expiresAt = new Date(Date.now() + D1_SESSION_DAYS * 86400000).toISOString();
+  await env.DB.prepare(
+    "INSERT INTO admin_sessions (token_hash, admin_id, email, nivel, expires_at) VALUES (?, ?, ?, ?, ?)"
+  )
+    .bind(tokenHash, adminRow.id, adminRow.email, adminRow.nivel, expiresAt)
+    .run();
+  return {
+    access_token: rawToken,
+    expires_at: expiresAt,
+    user: {
+      id: adminRow.id,
+      email: adminRow.email,
+      nome: adminRow.nome || "",
+      nivel: adminRow.nivel === "master" ? "master" : "auxiliar",
+      ativo: Boolean(adminRow.ativo)
+    }
+  };
+}
+
+async function verifyAdminSession(request, env) {
+  if (!env?.DB) {
+    return { ok: false, status: 503, error: "Banco de dados D1 não configurado." };
+  }
+  const token = getBearerToken(request);
+  if (!token) {
+    return { ok: false, status: 401, error: "Sessão administrativa ausente." };
+  }
+  try {
+    const tokenHash = await sha256Hex(token);
+    const row = await env.DB.prepare(
+      `SELECT s.token_hash, s.expires_at, a.id, a.email, a.nome, a.nivel, a.ativo
+       FROM admin_sessions s
+       JOIN administradores a ON a.id = s.admin_id
+       WHERE s.token_hash = ?
+       LIMIT 1`
+    )
+      .bind(tokenHash)
+      .first();
+
+    if (!row) {
+      return { ok: false, status: 401, error: "Sessão inválida ou expirada." };
+    }
+    if (String(row.expires_at || "") <= new Date().toISOString()) {
+      await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").bind(tokenHash).run();
+      return { ok: false, status: 401, error: "Sessão expirada." };
+    }
+    if (!Number(row.ativo)) {
+      return { ok: false, status: 403, error: "Esta conta está pausada." };
+    }
+    return {
+      ok: true,
+      tokenHash,
+      user: {
+        id: row.id,
+        email: String(row.email || "").toLowerCase(),
+        nome: row.nome || "",
+        nivel: row.nivel === "master" ? "master" : "auxiliar",
+        ativo: true
+      }
+    };
+  } catch {
+    return { ok: false, status: 500, error: "Erro ao validar sessão." };
+  }
+}
+
+async function migrateSupabaseUserAndExtrasOnce(env, email, password) {
+  let supaRes = null;
+  try {
+    supaRes = await fetch(`${SITE_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      signal: withTimeoutSignal(8000),
+      headers: {
+        apikey: SITE_SUPABASE_ANON_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ email, password })
+    });
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      error: "Primeiro acesso requer validação no Supabase, mas ele está pausado ou sem conexão agora."
+    };
+  }
+
+  if (!supaRes.ok) {
+    if (supaRes.status === 400 || supaRes.status === 401) {
+      return { ok: false, status: 401, error: "E-mail ou senha inválidos." };
+    }
+    return {
+      ok: false,
+      status: 503,
+      error: "Não foi possível validar o primeiro acesso no Supabase agora."
+    };
+  }
+
+  const supaData = await supaRes.json().catch(() => null);
+  const supaJwt = String(supaData?.access_token || "");
+  if (!supaJwt) {
+    return { ok: false, status: 401, error: "E-mail ou senha inválidos." };
+  }
+
+  // Aproveita o JWT valido para migrar uma unica vez os demais admins e historico de visitas
+  try {
+    const adminsRes = await fetch(
+      `${SITE_SUPABASE_URL}/rest/v1/administradores?select=id,email,nome,nivel,ativo,created_at&limit=200`,
+      {
+        signal: withTimeoutSignal(6000),
+        headers: { apikey: SITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${supaJwt}` }
+      }
+    );
+    if (adminsRes.ok) {
+      const supaAdmins = await adminsRes.json().catch(() => []);
+      if (Array.isArray(supaAdmins)) {
+        for (const a of supaAdmins) {
+          const aEmail = String(a?.email || "").trim().toLowerCase();
+          if (!aEmail) continue;
+          await env.DB.prepare(
+            `INSERT INTO administradores (id, email, nome, nivel, ativo, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(email) DO UPDATE SET
+               nome = CASE WHEN administradores.nome = '' THEN excluded.nome ELSE administradores.nome END`
+          )
+            .bind(
+              String(a.id || crypto.randomUUID()),
+              aEmail,
+              String(a.nome || ""),
+              a.nivel === "master" ? "master" : "auxiliar",
+              a.ativo === false ? 0 : 1,
+              String(a.created_at || new Date().toISOString())
+            )
+            .run();
+        }
+      }
+    }
+  } catch {
+    // Segue migracao mesmo se tabela auxiliar falhar
+  }
+
+  try {
+    const visRes = await fetch(
+      `${SITE_SUPABASE_URL}/rest/v1/site_visitas_diarias?select=data,aba,visitas,acessos_unicos&limit=5000`,
+      {
+        signal: withTimeoutSignal(6000),
+        headers: { apikey: SITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${supaJwt}` }
+      }
+    );
+    if (visRes.ok) {
+      const supaVis = await visRes.json().catch(() => []);
+      if (Array.isArray(supaVis)) {
+        for (const v of supaVis) {
+          if (!v?.data || !VALID_VISIT_TABS.has(String(v.aba || ""))) continue;
+          await env.DB.prepare(
+            `INSERT INTO site_visitas_diarias (data, aba, visitas, acessos_unicos)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(data, aba) DO UPDATE SET
+               visitas = MAX(site_visitas_diarias.visitas, excluded.visitas),
+               acessos_unicos = MAX(site_visitas_diarias.acessos_unicos, excluded.acessos_unicos)`
+          )
+            .bind(
+              String(v.data),
+              String(v.aba),
+              Math.max(0, Number(v.visitas) || 0),
+              Math.max(0, Number(v.acessos_unicos) || 0)
+            )
+            .run();
+        }
+      }
+    }
+  } catch {
+    // Nao bloqueia login se tabela de visitas ainda estiver vazia ou inacessivel
+  }
+
+  return { ok: true };
+}
+
+async function handleAuthApi(request, env, pathname) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Authorization, Content-Type"
+      }
+    });
+  }
+  if (!env?.DB) {
+    return buildJsonResponse({ ok: false, error: "Banco de dados D1 não configurado." }, 503);
+  }
+
+  if (pathname === "/api/auth/session" && request.method === "GET") {
+    const auth = await verifyAdminSession(request, env);
+    if (!auth.ok) return buildJsonResponse({ ok: false, error: auth.error }, auth.status);
+    return buildJsonResponse({ ok: true, user: auth.user }, 200);
+  }
+
+  if (pathname === "/api/auth/logout" && request.method === "POST") {
+    const token = getBearerToken(request);
+    if (token) {
+      const tokenHash = await sha256Hex(token);
+      await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").bind(tokenHash).run();
+    }
+    return buildJsonResponse({ ok: true }, 200);
+  }
+
+  if (pathname === "/api/auth/login" && request.method === "POST") {
+    let body = null;
+    try {
+      body = await request.json();
+    } catch {
+      return buildJsonResponse({ ok: false, error: "Requisição inválida." }, 400);
+    }
+    const email = String(body?.email || "").trim().toLowerCase();
+    const password = String(body?.password || "");
+    if (!email || !password) {
+      return buildJsonResponse({ ok: false, error: "Informe e-mail e senha." }, 400);
+    }
+
+    let adminRow = await env.DB.prepare(
+      "SELECT id, email, nome, nivel, ativo, password_hash, password_salt FROM administradores WHERE lower(email) = ? LIMIT 1"
+    )
+      .bind(email)
+      .first();
+
+    if (adminRow && adminRow.password_hash) {
+      const valid = await verifyPasswordPbkdf2(password, adminRow.password_salt, adminRow.password_hash);
+      if (!valid) {
+        return buildJsonResponse({ ok: false, error: "E-mail ou senha inválidos." }, 401);
+      }
+      if (!Number(adminRow.ativo)) {
+        return buildJsonResponse({ ok: false, error: "Esta conta não possui autorização ativa no Dojo." }, 403);
+      }
+      const session = await createAdminSession(env, adminRow);
+      return buildJsonResponse({ ok: true, ...session }, 200);
+    }
+
+    // Conta ainda sem senha nativa no D1: valida 1 vez no Supabase e salva hash PBKDF2 no D1
+    const mig = await migrateSupabaseUserAndExtrasOnce(env, email, password);
+    if (!mig.ok) {
+      return buildJsonResponse({ ok: false, error: mig.error }, mig.status);
+    }
+
+    adminRow = await env.DB.prepare(
+      "SELECT id, email, nome, nivel, ativo, password_hash, password_salt FROM administradores WHERE lower(email) = ? LIMIT 1"
+    )
+      .bind(email)
+      .first();
+
+    if (!adminRow || !Number(adminRow.ativo)) {
+      return buildJsonResponse({ ok: false, error: "Esta conta não possui autorização ativa no Dojo." }, 403);
+    }
+
+    const { hash, salt } = await hashPasswordPbkdf2(password);
+    await env.DB.prepare(
+      "UPDATE administradores SET password_hash = ?, password_salt = ? WHERE id = ?"
+    )
+      .bind(hash, salt, adminRow.id)
+      .run();
+
+    const session = await createAdminSession(env, adminRow);
+    return buildJsonResponse({ ok: true, ...session, migratedFromSupabase: true }, 200);
+  }
+
+  if (pathname === "/api/auth/set-password" && request.method === "POST") {
+    const auth = await verifyMasterAdminToken(request, env);
+    if (!auth.ok) return buildJsonResponse({ ok: false, error: auth.error }, auth.status);
+
+    let body = null;
+    try {
+      body = await request.json();
+    } catch {
+      return buildJsonResponse({ ok: false, error: "Requisição inválida." }, 400);
+    }
+    const adminId = String(body?.adminId || "").trim();
+    const password = String(body?.password || "");
+    if (!adminId) {
+      return buildJsonResponse({ ok: false, error: "Identificador do administrador ausente." }, 400);
+    }
+    if (password.length < 6) {
+      return buildJsonResponse({ ok: false, error: "A senha deve ter pelo menos 6 caracteres." }, 400);
+    }
+
+    const target = await env.DB.prepare("SELECT id, email FROM administradores WHERE id = ? LIMIT 1")
+      .bind(adminId)
+      .first();
+    if (!target) {
+      return buildJsonResponse({ ok: false, error: "Administrador não encontrado." }, 404);
+    }
+
+    const { hash, salt } = await hashPasswordPbkdf2(password);
+    await env.DB.prepare(
+      "UPDATE administradores SET password_hash = ?, password_salt = ? WHERE id = ?"
+    )
+      .bind(hash, salt, adminId)
+      .run();
+
+    if (adminId !== auth.user.id) {
+      await env.DB.prepare("DELETE FROM admin_sessions WHERE admin_id = ?").bind(adminId).run();
+    }
+
+    return buildJsonResponse({ ok: true }, 200);
+  }
+
+  return buildJsonResponse({ ok: false, error: "Rota de autenticação não encontrada." }, 404);
+}
+
+const DB_TABLE_SCHEMAS = {
+  administradores: {
+    readAccess: "admin",
+    writeAccess: "master",
+    readCols: new Set(["id", "email", "nome", "nivel", "ativo", "created_at"]),
+    writeCols: new Set(["id", "email", "nome", "nivel", "ativo"]),
+    filterCols: new Set(["id", "email", "nivel", "ativo"]),
+    orderCols: new Set(["created_at", "nome", "email"]),
+    boolCols: new Set(["ativo"]),
+    jsonCols: new Set()
+  },
+  site_config: {
+    readAccess: "public",
+    writeAccess: "master",
+    readCols: new Set(["id", "conteudo", "updated_at"]),
+    writeCols: new Set(["id", "conteudo", "updated_at"]),
+    filterCols: new Set(["id"]),
+    orderCols: new Set(["id", "updated_at"]),
+    boolCols: new Set(),
+    jsonCols: new Set(["conteudo"])
+  },
+  eventos: {
+    readAccess: "public",
+    writeAccess: "admin",
+    readCols: new Set([
+      "id", "titulo", "data_evento", "horario", "local", "descricao", "status", "link_inscricao", "created_at", "updated_at"
+    ]),
+    writeCols: new Set([
+      "id", "titulo", "data_evento", "horario", "local", "descricao", "status", "link_inscricao", "updated_at"
+    ]),
+    filterCols: new Set(["id", "status", "data_evento"]),
+    orderCols: new Set(["data_evento", "created_at", "updated_at", "titulo"]),
+    boolCols: new Set(),
+    jsonCols: new Set()
+  },
+  fotos: {
+    readAccess: "public",
+    writeAccess: "admin",
+    readCols: new Set(["id", "url", "public_id", "legenda", "categoria", "largura", "altura", "created_at"]),
+    writeCols: new Set(["id", "url", "public_id", "legenda", "categoria", "largura", "altura"]),
+    filterCols: new Set(["id", "categoria"]),
+    orderCols: new Set(["created_at", "categoria"]),
+    boolCols: new Set(),
+    jsonCols: new Set()
+  },
+  videos: {
+    readAccess: "public",
+    writeAccess: "admin",
+    readCols: new Set(["id", "titulo", "categoria", "origem", "url", "youtube_id", "public_id", "created_at"]),
+    writeCols: new Set(["id", "titulo", "categoria", "origem", "url", "youtube_id", "public_id"]),
+    filterCols: new Set(["id", "categoria", "origem"]),
+    orderCols: new Set(["created_at", "titulo", "categoria"]),
+    boolCols: new Set(),
+    jsonCols: new Set()
+  },
+  site_visitas_diarias: {
+    readAccess: "master",
+    writeAccess: "none",
+    readCols: new Set(["data", "aba", "visitas", "acessos_unicos"]),
+    writeCols: new Set(),
+    filterCols: new Set(["data", "aba"]),
+    orderCols: new Set(["data", "aba", "visitas", "acessos_unicos"]),
+    boolCols: new Set(),
+    jsonCols: new Set()
+  }
+};
+
+function formatDbRow(schema, row) {
+  if (!row || typeof row !== "object") return row;
+  const out = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (!schema.readCols.has(k)) continue;
+    if (schema.boolCols.has(k)) {
+      out[k] = Boolean(Number(v));
+    } else if (schema.jsonCols.has(k)) {
+      if (typeof v === "string") {
+        try {
+          out[k] = JSON.parse(v);
+        } catch {
+          out[k] = {};
+        }
+      } else {
+        out[k] = v || {};
+      }
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function serializeDbValue(schema, col, val) {
+  if (schema.boolCols.has(col)) return val ? 1 : 0;
+  if (schema.jsonCols.has(col)) return JSON.stringify(val && typeof val === "object" ? val : {});
+  if (col === "email" && typeof val === "string") return val.trim().toLowerCase();
+  if (val === undefined) return null;
+  return val;
+}
+
+function buildWhereClause(schema, filters) {
+  const parts = [];
+  const binds = [];
+  if (!Array.isArray(filters)) return { sql: "", binds };
+
+  for (const f of filters) {
+    if (!f || !schema.filterCols.has(f.col)) {
+      return { error: `Filtro inválido: ${String(f?.col || "")}` };
+    }
+    if (f.op === "eq") {
+      const val = serializeDbValue(schema, f.col, f.value);
+      if (val === null) {
+        parts.push(`${f.col} IS NULL`);
+      } else {
+        parts.push(`${f.col} = ?`);
+        binds.push(val);
+      }
+    } else if (f.op === "in") {
+      const list = Array.isArray(f.value) ? f.value : [];
+      if (!list.length) {
+        parts.push("1 = 0");
+      } else if (list.length > 500) {
+        return { error: "Lista de filtros muito grande." };
+      } else {
+        parts.push(`${f.col} IN (${list.map(() => "?").join(", ")})`);
+        for (const item of list) {
+          binds.push(serializeDbValue(schema, f.col, item));
+        }
+      }
+    } else {
+      return { error: `Operador de filtro inválido: ${String(f.op)}` };
+    }
+  }
+  return {
+    sql: parts.length ? ` WHERE ${parts.join(" AND ")}` : "",
+    binds
+  };
+}
+
+async function handleDbQueryApi(request, env) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Authorization, Content-Type"
+      }
+    });
+  }
+  if (request.method !== "POST") {
+    return buildJsonResponse({ data: null, error: { message: "Método não permitido." } }, 405);
+  }
+  if (!env?.DB) {
+    return buildJsonResponse({ data: null, error: { message: "Banco de dados D1 não configurado." } }, 503);
+  }
+
+  let body = null;
+  try {
+    body = await request.json();
+  } catch {
+    return buildJsonResponse({ data: null, error: { message: "JSON inválido." } }, 400);
+  }
+
+  const table = String(body?.table || "").trim();
+  const action = String(body?.action || "").trim();
+  const schema = DB_TABLE_SCHEMAS[table];
+  if (!schema) {
+    return buildJsonResponse({ data: null, error: { message: "Tabela não permitida." } }, 400);
+  }
+
+  // Autorizacao estrita por tabela e acao
+  let authUser = null;
+  const requiredAccess = action === "select" ? schema.readAccess : schema.writeAccess;
+  if (requiredAccess === "none") {
+    return buildJsonResponse({ data: null, error: { message: "Operação não permitida." } }, 403);
+  }
+  if (requiredAccess !== "public") {
+    const auth = await verifyAdminSession(request, env);
+    if (!auth.ok) {
+      return buildJsonResponse({ data: null, error: { message: auth.error } }, auth.status);
+    }
+    if (requiredAccess === "master" && auth.user.nivel !== "master") {
+      return buildJsonResponse({ data: null, error: { message: "Acesso restrito ao Mestre Principal." } }, 403);
+    }
+    authUser = auth.user;
+  }
+
+  try {
+    if (action === "select") {
+      const rawCols = String(body?.columns || "*").trim();
+      let selectedCols = Array.from(schema.readCols);
+      if (rawCols && rawCols !== "*") {
+        const parsed = rawCols
+          .split(",")
+          .map((c) => c.trim())
+          .filter(Boolean);
+        if (!parsed.length || parsed.some((c) => !schema.readCols.has(c))) {
+          return buildJsonResponse({ data: null, error: { message: "Coluna inválida." } }, 400);
+        }
+        selectedCols = parsed;
+      }
+
+      const filters = Array.isArray(body?.filters) ? [...body.filters] : [];
+      if (table === "administradores" && authUser?.nivel !== "master") {
+        filters.push({ op: "eq", col: "email", value: authUser.email });
+      }
+
+      const where = buildWhereClause(schema, filters);
+      if (where.error) {
+        return buildJsonResponse({ data: null, error: { message: where.error } }, 400);
+      }
+
+      let orderSql = "";
+      if (Array.isArray(body?.order) && body.order.length) {
+        const orderParts = [];
+        for (const o of body.order) {
+          if (!o || !schema.orderCols.has(o.col)) {
+            return buildJsonResponse({ data: null, error: { message: "Ordenação inválida." } }, 400);
+          }
+          orderParts.push(`${o.col} ${o.ascending === false ? "DESC" : "ASC"}`);
+        }
+        orderSql = ` ORDER BY ${orderParts.join(", ")}`;
+      }
+
+      let limitSql = "";
+      const limitBinds = [];
+      if (Array.isArray(body?.range) && body.range.length === 2) {
+        const from = Math.max(0, parseInt(body.range[0], 10) || 0);
+        const to = Math.max(from, parseInt(body.range[1], 10) || from);
+        const size = Math.min(2000, to - from + 1);
+        limitSql = " LIMIT ? OFFSET ?";
+        limitBinds.push(size, from);
+      } else if (body?.limit !== undefined && body?.limit !== null) {
+        const lim = Math.min(5000, Math.max(1, parseInt(body.limit, 10) || 50));
+        limitSql = " LIMIT ?";
+        limitBinds.push(lim);
+      }
+
+      let totalCount = null;
+      if (body?.count === "exact") {
+        const cntRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM ${table}${where.sql}`)
+          .bind(...where.binds)
+          .first();
+        totalCount = Number(cntRow?.cnt || 0);
+      }
+
+      const result = await env.DB.prepare(
+        `SELECT ${selectedCols.join(", ")} FROM ${table}${where.sql}${orderSql}${limitSql}`
+      )
+        .bind(...where.binds, ...limitBinds)
+        .all();
+
+      const rows = (result.results || []).map((r) => formatDbRow(schema, r));
+      const data = body?.maybeSingle ? (rows[0] || null) : rows;
+      return buildJsonResponse({ data, count: totalCount, error: null }, 200);
+    }
+
+    if (action === "insert") {
+      const items = Array.isArray(body?.payload) ? body.payload : body?.payload ? [body.payload] : [];
+      if (!items.length || items.length > 50) {
+        return buildJsonResponse({ data: null, error: { message: "Dados inválidos para inserção." } }, 400);
+      }
+
+      const inserted = [];
+      for (const raw of items) {
+        if (!raw || typeof raw !== "object") continue;
+        const row = { ...raw };
+        if (table !== "site_config" && !row.id) {
+          row.id = crypto.randomUUID();
+        }
+        if ((table === "fotos" || table === "videos") && !/^https?:\/\//i.test(String(row.url || ""))) {
+          return buildJsonResponse({ data: null, error: { message: "URL de mídia inválida." } }, 400);
+        }
+
+        let extraPwHash = null;
+        let extraPwSalt = null;
+        if (table === "administradores") {
+          const initialPw = String(row.password || "");
+          delete row.password;
+          if (initialPw) {
+            if (initialPw.length < 6) {
+              return buildJsonResponse({ data: null, error: { message: "A senha inicial deve ter pelo menos 6 caracteres." } }, 400);
+            }
+            const hashed = await hashPasswordPbkdf2(initialPw);
+            extraPwHash = hashed.hash;
+            extraPwSalt = hashed.salt;
+          }
+          if (row.email) row.email = String(row.email).trim().toLowerCase();
+          if (!row.nivel) row.nivel = "auxiliar";
+          if (row.ativo === undefined) row.ativo = true;
+        }
+
+        const cols = [];
+        const vals = [];
+        for (const [k, v] of Object.entries(row)) {
+          if (!schema.writeCols.has(k)) continue;
+          cols.push(k);
+          vals.push(serializeDbValue(schema, k, v));
+        }
+        if (extraPwHash && extraPwSalt) {
+          cols.push("password_hash", "password_salt");
+          vals.push(extraPwHash, extraPwSalt);
+        }
+        if (!cols.length) {
+          return buildJsonResponse({ data: null, error: { message: "Nenhum campo válido enviado." } }, 400);
+        }
+
+        const res = await env.DB.prepare(
+          `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`
+        )
+          .bind(...vals)
+          .run();
+        if (!res.success) {
+          return buildJsonResponse({ data: null, error: { message: "Falha ao gravar registro." } }, 500);
+        }
+        inserted.push(formatDbRow(schema, row));
+      }
+
+      return buildJsonResponse({ data: inserted, count: null, error: null }, 200);
+    }
+
+    if (action === "upsert" && table === "site_config") {
+      const raw = Array.isArray(body?.payload) ? body.payload[0] : body?.payload;
+      const contentStr = JSON.stringify(raw?.conteudo && typeof raw.conteudo === "object" ? raw.conteudo : {});
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO site_config (id, conteudo, updated_at)
+         VALUES (1, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET conteudo = excluded.conteudo, updated_at = excluded.updated_at`
+      )
+        .bind(contentStr, nowIso)
+        .run();
+      return buildJsonResponse({ data: [{ id: 1, conteudo: raw?.conteudo || {}, updated_at: nowIso }], count: null, error: null }, 200);
+    }
+
+    if (action === "update") {
+      const patch = body?.payload && typeof body.payload === "object" ? { ...body.payload } : null;
+      if (!patch) {
+        return buildJsonResponse({ data: null, error: { message: "Dados de atualização inválidos." } }, 400);
+      }
+      if (table === "eventos") {
+        patch.updated_at = new Date().toISOString();
+      }
+      if (table === "administradores") {
+        delete patch.password;
+      }
+
+      const where = buildWhereClause(schema, body?.filters);
+      if (where.error) {
+        return buildJsonResponse({ data: null, error: { message: where.error } }, 400);
+      }
+      if (!where.sql) {
+        return buildJsonResponse({ data: null, error: { message: "Filtro obrigatório para atualização." } }, 400);
+      }
+
+      const sets = [];
+      const binds = [];
+      for (const [k, v] of Object.entries(patch)) {
+        if (!schema.writeCols.has(k)) continue;
+        sets.push(`${k} = ?`);
+        binds.push(serializeDbValue(schema, k, v));
+      }
+      if (!sets.length) {
+        return buildJsonResponse({ data: null, error: { message: "Nenhum campo válido para atualizar." } }, 400);
+      }
+
+      await env.DB.prepare(`UPDATE ${table} SET ${sets.join(", ")}${where.sql}`)
+        .bind(...binds, ...where.binds)
+        .run();
+      return buildJsonResponse({ data: [], count: null, error: null }, 200);
+    }
+
+    if (action === "delete") {
+      const where = buildWhereClause(schema, body?.filters);
+      if (where.error) {
+        return buildJsonResponse({ data: null, error: { message: where.error } }, 400);
+      }
+      if (!where.sql) {
+        return buildJsonResponse({ data: null, error: { message: "Filtro obrigatório para exclusão." } }, 400);
+      }
+      await env.DB.prepare(`DELETE FROM ${table}${where.sql}`).bind(...where.binds).run();
+      return buildJsonResponse({ data: [], count: null, error: null }, 200);
+    }
+
+    return buildJsonResponse({ data: null, error: { message: "Ação inválida." } }, 400);
+  } catch (err) {
+    const msg = String(err?.message || "Erro ao acessar o banco D1.");
+    const isUnique = /UNIQUE constraint failed/i.test(msg);
+    return buildJsonResponse(
+      { data: null, error: { message: isUnique ? "Este registro já está cadastrado." : msg } },
+      isUnique ? 409 : 500
+    );
+  }
+}
+
 const VALID_VISIT_TABS = new Set([
   "inicio",
   "eventos",
@@ -1161,7 +1922,7 @@ const VALID_VISIT_TABS = new Set([
 
 const BOT_UA_PATTERN = /bot|crawl|spider|slurp|google|bingpreview|duckduckbot|facebookexternalhit|whatsapp|telegrambot|twitterbot|linkedinbot|headlesschrome|lighthouse|pingdom|uptimerobot/i;
 
-async function handleVisitTrackApi(request) {
+async function handleVisitTrackApi(request, env) {
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -1194,34 +1955,26 @@ async function handleVisitTrackApi(request) {
     return buildJsonResponse({ ok: false, error: "Aba inválida." }, 400);
   }
 
-  const novaSessao = Boolean(body?.novaSessao === true);
+  const novaSessao = body?.novaSessao === true ? 1 : 0;
+  const hoje = getBrazilTodayIso();
 
   try {
-    const rpcRes = await fetch(`${SITE_SUPABASE_URL}/rest/v1/rpc/tkst_registrar_visita`, {
-      method: "POST",
-      signal: withTimeoutSignal(5000),
-      headers: {
-        apikey: SITE_SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SITE_SUPABASE_ANON_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        p_aba: aba,
-        p_nova_sessao: novaSessao
-      })
-    });
-
-    if (!rpcRes.ok) {
-      const errText = await rpcRes.text().catch(() => "");
-      if (rpcRes.status === 404 || errText.includes("PGRST202") || errText.includes("does not exist")) {
-        return buildJsonResponse({ ok: true, pendingSetup: true }, 200);
-      }
-      return buildJsonResponse({ ok: false, error: "Falha ao registrar visita." }, 502);
+    if (!env?.DB) {
+      return buildJsonResponse({ ok: false, error: "Banco D1 não configurado." }, 503);
     }
+    await env.DB.prepare(
+      `INSERT INTO site_visitas_diarias (data, aba, visitas, acessos_unicos)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(data, aba) DO UPDATE SET
+         visitas = site_visitas_diarias.visitas + 1,
+         acessos_unicos = site_visitas_diarias.acessos_unicos + excluded.acessos_unicos`
+    )
+      .bind(hoje, aba, novaSessao)
+      .run();
 
     return buildJsonResponse({ ok: true }, 200);
   } catch {
-    return buildJsonResponse({ ok: false, error: "Erro de conexão ao registrar visita." }, 502);
+    return buildJsonResponse({ ok: false, error: "Erro ao registrar visita." }, 502);
   }
 }
 
@@ -1239,11 +1992,17 @@ export default {
         }
       });
     }
+    if (url.pathname.startsWith("/api/auth/")) {
+      return handleAuthApi(request, env, url.pathname);
+    }
+    if (url.pathname === "/api/db/query") {
+      return handleDbQueryApi(request, env);
+    }
     if (url.pathname === "/api/ranking") {
       return handleRankingApi(request, env, ctx);
     }
     if (url.pathname === "/api/visita") {
-      return handleVisitTrackApi(request);
+      return handleVisitTrackApi(request, env);
     }
     if (url.pathname === "/api/dojobook-alunos") {
       return handleDojobookStudentsApi(request, env);

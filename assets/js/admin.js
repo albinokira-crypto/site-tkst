@@ -10,8 +10,9 @@ import { CONFIG } from "../../config.js?v=20261218e";
 import {
   getSupabaseClient,
   isCloudinaryConfigured,
-  isSupabaseConfigured
-} from "./supabase-client.js?v=20261218e";
+  isSupabaseConfigured,
+  setAdminPassword
+} from "./supabase-client.js?v=20261230a";
 import {
   getDefaultSiteContent,
   loadSiteContent,
@@ -19,7 +20,7 @@ import {
   normalizeSponsorNeeds,
   normalizeSponsorStudents,
   sortEventsByConfig
-} from "./site-content.js?v=20261219b";
+} from "./site-content.js?v=20261230a";
 import {
   escapeHtml,
   extractYouTubeId,
@@ -212,6 +213,7 @@ const dom = {
   accessForm: document.getElementById("accessForm"),
   accessName: document.getElementById("accessName"),
   accessEmail: document.getElementById("accessEmail"),
+  accessPassword: document.getElementById("accessPassword"),
   accessLevel: document.getElementById("accessLevel"),
   accessSubmitBtn: document.getElementById("accessSubmitBtn"),
   accessCount: document.getElementById("accessCount"),
@@ -288,7 +290,8 @@ function setupAuthHandlers(supabase) {
     dom.loginSubmitBtn.textContent = "Entrar no Painel";
 
     if (error) {
-      dom.loginError.textContent = "E-mail ou senha inválidos no Supabase Auth.";
+      dom.loginError.textContent =
+        error.message || "E-mail ou senha inválidos.";
       dom.loginError.hidden = false;
       return;
     }
@@ -3561,11 +3564,18 @@ function setupAccessHandlers() {
     const nome = dom.accessName.value.trim();
     const email = dom.accessEmail.value.trim().toLowerCase();
     const nivel = dom.accessLevel.value;
+    const password = dom.accessPassword ? dom.accessPassword.value : "";
+
+    if (password && password.length < 6) {
+      showToast("A senha inicial deve ter pelo menos 6 caracteres.", "error");
+      return;
+    }
+
+    const row = { nome, email, nivel, ativo: true };
+    if (password) row.password = password;
 
     dom.accessSubmitBtn.disabled = true;
-    const { error } = await supabase.from("administradores").insert([
-      { nome, email, nivel, ativo: true }
-    ]);
+    const { error } = await supabase.from("administradores").insert([row]);
     dom.accessSubmitBtn.disabled = false;
 
     if (error) {
@@ -3772,8 +3782,16 @@ async function loadAccessTeam() {
           <div class="admin-item-actions">
             ${
               isSelf
-                ? '<span class="count-pill">Você</span>'
+                ? `
+                  <span class="count-pill">Você</span>
+                  <button type="button" class="btn btn-secondary btn-sm" data-reset-pw="${escapeHtml(member.id)}" data-member-label="${escapeHtml(member.nome || member.email)}">
+                    Alterar senha
+                  </button>
+                `
                 : `
+                  <button type="button" class="btn btn-secondary btn-sm" data-reset-pw="${escapeHtml(member.id)}" data-member-label="${escapeHtml(member.nome || member.email)}">
+                    Senha
+                  </button>
                   <button type="button" class="btn btn-secondary btn-sm" data-toggle-admin="${escapeHtml(member.id)}" data-next="${!member.ativo}">
                     ${member.ativo ? "Pausar" : "Reativar"}
                   </button>
@@ -3787,6 +3805,25 @@ async function loadAccessTeam() {
       `;
     })
     .join("");
+
+  dom.adminAccessList.querySelectorAll("[data-reset-pw]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.resetPw;
+      const label = btn.dataset.memberLabel || "este usuário";
+      const nextPassword = window.prompt(`Digite a nova senha para ${label} (mínimo 6 caracteres):`);
+      if (nextPassword === null) return;
+      if (nextPassword.length < 6) {
+        showToast("A senha deve ter pelo menos 6 caracteres.", "error");
+        return;
+      }
+      const res = await setAdminPassword(id, nextPassword);
+      if (!res.ok) {
+        showToast(res.error || "Erro ao atualizar senha.", "error");
+        return;
+      }
+      showToast("Senha atualizada com sucesso no Cloudflare D1.", "success");
+    });
+  });
 
   dom.adminAccessList.querySelectorAll("[data-toggle-admin]").forEach((btn) => {
     btn.addEventListener("click", async () => {
